@@ -4,66 +4,606 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-add_action('woocommerce_product_options_inventory_product_data', 'keramika_add_supplier_fields');
-function keramika_add_supplier_fields() {
-    echo '<div class="options_group">';
-
-    woocommerce_wp_text_input([
-        'id'          => '_supplier_code',
-        'label'       => 'Код постачальника',
-        'placeholder' => 'Наприклад: supplier_1',
-        'desc_tip'    => true,
-        'description' => 'Ідентифікатор постачальника для майбутнього XML/API оновлення цін та залишків.',
-    ]);
-
-    woocommerce_wp_text_input([
-        'id'                => '_supplier_last_sync',
-        'label'             => 'Останнє оновлення з прайсу',
-        'placeholder'       => 'Ще не синхронізовано',
-        'custom_attributes' => ['readonly' => 'readonly'],
-        'desc_tip'          => true,
-        'description'       => 'Заповнюється автоматично при імпорті або синхронізації.',
-    ]);
-
-    echo '</div>';
+/**
+ * Додаємо пункт меню "Імпорт каталогу" у розділ "Товари"
+ */
+add_action('admin_menu', 'keramika_register_catalog_importer_page');
+function keramika_register_catalog_importer_page() {
+    add_submenu_page(
+        'edit.php?post_type=product',
+        'Імпорт каталогу',
+        'Імпорт каталогу',
+        'manage_woocommerce',
+        'keramika-catalog-importer',
+        'keramika_render_catalog_importer_page'
+    );
 }
 
-add_action('woocommerce_process_product_meta', 'keramika_save_supplier_fields');
-function keramika_save_supplier_fields($post_id) {
-    if (isset($_POST['_supplier_code'])) {
-        update_post_meta($post_id, '_supplier_code', sanitize_text_field($_POST['_supplier_code']));
+/**
+ * Папка з файлами імпорту
+ */
+function keramika_get_import_dir() {
+    $upload = wp_upload_dir();
+    $dir    = trailingslashit($upload['basedir']) . 'catalog-import/';
+    if (!file_exists($dir)) {
+        wp_mkdir_p($dir);
+    }
+    return $dir;
+}
+
+/**
+ * Збираємо мапу оновлених RrcPrice з усіх XML та CSV файлів RRPrice*
+ */
+function keramika_load_rrc_overrides($dir) {
+    $rrc_map = [];
+
+    $xml_files = glob($dir . '*RRPrice*.xml');
+    if (!$xml_files) {
+        $xml_files = [];
+    }
+    $lower_xml = glob($dir . '*rrprice*.xml');
+    if ($lower_xml) {
+        $xml_files = array_unique(array_merge($xml_files, $lower_xml));
+    }
+
+    foreach ($xml_files as $xml_file) {
+        $xml = @simplexml_load_file($xml_file);
+        if (!$xml || !isset($xml->product)) {
+            continue;
+        }
+        foreach ($xml->product as $item) {
+            $code  = trim((string) $item->Code);
+            $price = trim((string) $item->RrcPrice);
+            if ($code !== '' && $price !== '') {
+                $rrc_map[$code] = $price;
+            }
+        }
+    }
+
+    $csv_files = glob($dir . '*RRPrice*.csv');
+    if (!$csv_files) {
+        $csv_files = [];
+    }
+    $lower_csv = glob($dir . '*rrprice*.csv');
+    if ($lower_csv) {
+        $csv_files = array_unique(array_merge($csv_files, $lower_csv));
+    }
+
+    foreach ($csv_files as $csv_file) {
+        if (($handle = fopen($csv_file, 'r')) !== false) {
+            while (($row = fgetcsv($handle, 0, ';')) !== false) {
+                if (count($row) < 2) {
+                    continue;
+                }
+                $code  = trim((string) $row[0]);
+                $price = trim((string) $row[1]);
+                if ($code === '' || strtolower($code) === 'code') {
+                    continue;
+                }
+                if ($price !== '') {
+                    $rrc_map[$code] = $price;
+                }
+            }
+            fclose($handle);
+        }
+    }
+
+    return $rrc_map;
+}
+
+/**
+ * Збираємо додаткові поля Action та Sale з catalog_default_r2_gall.xml
+ */
+function keramika_load_extra_xml_meta($dir) {
+    $extra = [];
+    $path  = $dir . 'catalog_default_r2_gall.xml';
+    if (!file_exists($path)) {
+        return $extra;
+    }
+
+    $xml = @simplexml_load_file($path);
+    if (!$xml || !isset($xml->product)) {
+        return $extra;
+    }
+
+    foreach ($xml->product as $item) {
+        $code = trim((string) $item->Code);
+        if ($code === '') {
+            continue;
+        }
+        $extra[$code] = [
+            'Action' => trim((string) $item->Action),
+            'Sale'   => trim((string) $item->Sale),
+        ];
+    }
+
+    return $extra;
+}
+
+/**
+ * Завантажуємо основний масив товарів із products (1).xml
+ */
+function keramika_load_base_products($dir) {
+    $path = $dir . 'products (1).xml';
+    if (!file_exists($path)) {
+        return new WP_Error('missing_base_xml', 'Не знайдено файл products (1).xml у папці catalog-import.');
+    }
+
+    $xml = @simplexml_load_file($path);
+    if (!$xml || !isset($xml->product)) {
+        return new WP_Error('invalid_base_xml', 'Помилка читання products (1).xml.');
+    }
+
+    $rrc_overrides = keramika_load_rrc_overrides($dir);
+    $extra_meta    = keramika_load_extra_xml_meta($dir);
+    $products      = [];
+
+    foreach ($xml->product as $item) {
+        $code = trim((string) $item->Code);
+        if ($code === '') {
+            continue;
+        }
+
+        $rrc_price = trim((string) $item->RrcPrice);
+        if (isset($rrc_overrides[$code])) {
+            $rrc_price = $rrc_overrides[$code];
+        }
+
+        $action = isset($extra_meta[$code]['Action']) ? $extra_meta[$code]['Action'] : '';
+        $sale   = isset($extra_meta[$code]['Sale']) ? $extra_meta[$code]['Sale'] : '';
+
+        $products[] = [
+            'Code'              => $code,
+            'Name'              => trim((string) $item->Name),
+            'Articul'           => trim((string) $item->Articul),
+            'Brand'             => trim((string) $item->Brand),
+            'Collections'       => trim((string) $item->Collections),
+            'Width'             => trim((string) $item->Width),
+            'Length'            => trim((string) $item->Length),
+            'Height'            => trim((string) $item->Height),
+            'Measure'           => trim((string) $item->Measure),
+            'Status'            => trim((string) $item->Status),
+            'Images'            => trim((string) $item->Images),
+            'Category'          => trim((string) $item->Category),
+            'Group'             => trim((string) $item->Group),
+            'MetersInPackage'   => trim((string) $item->MetersInPackage),
+            'KgInPackage'       => trim((string) $item->KgInPackage),
+            'PiecesInPackage'   => trim((string) $item->PiecesInPackage),
+            'PackagesInPallets' => trim((string) $item->PackagesInPallets),
+            'Country'           => trim((string) $item->Country),
+            'Available'         => trim((string) $item->Available),
+            'Material'          => trim((string) $item->Material),
+            'Colors'            => trim((string) $item->Colors),
+            'Surfaces'          => trim((string) $item->Surfaces),
+            'Warranty'          => trim((string) $item->Warranty),
+            'Installations'     => trim((string) $item->Installations),
+            'Complectations'    => trim((string) $item->Complectations),
+            'Variability'       => trim((string) $item->Variability),
+            'Price'             => trim((string) $item->Price),
+            'RrcPrice'          => $rrc_price,
+            'RetailPromoPrice'  => trim((string) $item->RetailPromoPrice),
+            'WhosalePromoPrice' => trim((string) $item->WhosalePromoPrice),
+            'Action'            => $action,
+            'Sale'              => $sale,
+        ];
+    }
+
+    return $products;
+}
+
+/**
+ * Призначаємо або оновлюємо глобальний атрибут товару WooCommerce
+ */
+function keramika_set_product_attribute_term($product_id, $taxonomy, $label, $value_string) {
+    if ($value_string === '') {
+        return;
+    }
+
+    if (!taxonomy_exists($taxonomy)) {
+        $slug_base = str_replace('pa_', '', $taxonomy);
+        if (function_exists('wc_create_attribute')) {
+            wc_create_attribute([
+                'name'         => $label,
+                'slug'         => $slug_base,
+                'type'         => 'select',
+                'order_by'     => 'menu_order',
+                'has_archives' => true,
+            ]);
+            register_taxonomy($taxonomy, ['product'], ['hierarchical' => false, 'label' => $label]);
+        }
+    }
+
+    if (!taxonomy_exists($taxonomy)) {
+        return;
+    }
+
+    $parts = array_filter(array_map('trim', explode(',', $value_string)));
+    $term_ids = [];
+
+    foreach ($parts as $part) {
+        $term = term_exists($part, $taxonomy);
+        if (!$term) {
+            $term = wp_insert_term($part, $taxonomy);
+        }
+        if (!is_wp_error($term) && isset($term['term_id'])) {
+            $term_ids[] = (int) $term['term_id'];
+        }
+    }
+
+    if (!empty($term_ids)) {
+        wp_set_object_terms($product_id, $term_ids, $taxonomy, false);
+
+        $attributes = get_post_meta($product_id, '_product_attributes', true);
+        if (!is_array($attributes)) {
+            $attributes = [];
+        }
+
+        $attributes[$taxonomy] = [
+            'name'         => $taxonomy,
+            'value'        => '',
+            'position'     => count($attributes),
+            'is_visible'   => 1,
+            'is_variation' => 0,
+            'is_taxonomy'  => 1,
+        ];
+
+        update_post_meta($product_id, '_product_attributes', $attributes);
     }
 }
 
-function keramika_update_product_from_feed($sku, $new_price, $stock_qty, $supplier_code = '') {
-    $product_id = wc_get_product_id_by_sku($sku);
-
-    if (!$product_id) {
-        return false;
+/**
+ * Створюємо або оновлюємо один товар у WooCommerce (без скачування картинок)
+ */
+function keramika_upsert_single_product(array $row, $download_images = false) {
+    $sku = $row['Code'];
+    if ($sku === '') {
+        return ['status' => 'skipped'];
     }
 
-    $product = wc_get_product($product_id);
+    $existing_id = wc_get_product_id_by_sku($sku);
+    $is_new      = false;
+
+    if ($existing_id) {
+        $product = wc_get_product($existing_id);
+    } else {
+        $product = new WC_Product_Simple();
+        $is_new  = true;
+    }
+
     if (!$product) {
-        return false;
+        return ['status' => 'error'];
     }
 
-    if ($new_price !== null && $new_price !== '') {
-        $product->set_regular_price((string) floatval($new_price));
+    $title = $row['Name'] !== '' ? $row['Name'] : ('Товар ' . $sku);
+    $product->set_name($title);
+    $product->set_status('publish');
+    $product->set_catalog_visibility('visible');
+
+    if ($is_new) {
+        $product->set_sku($sku);
     }
 
-    if ($stock_qty !== null && $stock_qty !== '') {
-        $qty = intval($stock_qty);
-        $product->set_manage_stock(true);
-        $product->set_stock_quantity($qty);
-        $product->set_stock_status($qty > 0 ? 'instock' : 'outofstock');
+    // Основна ціна: беремо Price або RrcPrice, якщо Price порожня
+    $raw_price = $row['Price'] !== '' ? $row['Price'] : $row['RrcPrice'];
+    $price_val = is_numeric(str_replace(',', '.', $raw_price)) ? (float) str_replace(',', '.', $raw_price) : 0;
+    $product->set_regular_price((string) $price_val);
+
+    // Якщо є RetailPromoPrice менша за регулярну ціну — ставимо як акційну
+    if ($row['RetailPromoPrice'] !== '' && is_numeric(str_replace(',', '.', $row['RetailPromoPrice']))) {
+        $sale_val = (float) str_replace(',', '.', $row['RetailPromoPrice']);
+        if ($sale_val > 0 && $sale_val < $price_val) {
+            $product->set_sale_price((string) $sale_val);
+        } else {
+            $product->set_sale_price('');
+        }
     }
 
-    $product->save();
+    // Наявність
+    $is_out = (mb_stripos($row['Status'], 'знято з виробництва') !== false)
+        || (mb_stripos($row['Status'], 'надходжень не очікується') !== false);
+    $product->set_stock_status($is_out ? 'outofstock' : 'instock');
 
-    if ($supplier_code !== '') {
-        update_post_meta($product_id, '_supplier_code', sanitize_text_field($supplier_code));
+    // Вага з KgInPackage
+    if ($row['KgInPackage'] !== '' && is_numeric(str_replace(',', '.', $row['KgInPackage']))) {
+        $product->set_weight((string) (float) str_replace(',', '.', $row['KgInPackage']));
     }
+
+    // Опис з ключовими параметрами
+    $desc_parts = [];
+    if ($row['Articul'] !== '') {
+        $desc_parts[] = 'Артикул виробника: ' . esc_html($row['Articul']);
+    }
+    if ($row['Brand'] !== '') {
+        $desc_parts[] = 'Бренд: ' . esc_html($row['Brand']);
+    }
+    if ($row['Collections'] !== '') {
+        $desc_parts[] = 'Колекція: ' . esc_html($row['Collections']);
+    }
+    if ($row['Width'] || $row['Length'] || $row['Height']) {
+        $desc_parts[] = 'Розміри (Ш×Д×В): ' . esc_html($row['Width'] . ' × ' . $row['Length'] . ' × ' . $row['Height'] . ' мм');
+    }
+    if ($row['MetersInPackage'] !== '') {
+        $desc_parts[] = 'М² в упаковці: ' . esc_html($row['MetersInPackage']);
+    }
+    if ($row['PiecesInPackage'] !== '') {
+        $desc_parts[] = 'Шт. в упаковці: ' . esc_html($row['PiecesInPackage']);
+    }
+    if ($row['Country'] !== '') {
+        $desc_parts[] = 'Країна: ' . esc_html($row['Country']);
+    }
+    $product->set_description($desc_parts ? '<p>' . implode('<br>', $desc_parts) . '</p>' : '');
+
+    $product_id = $product->save();
+
+    // Категорії товару (Group -> Category)
+    $cat_ids = [];
+    if ($row['Group'] !== '') {
+        $g_term = term_exists($row['Group'], 'product_cat');
+        if (!$g_term) {
+            $g_term = wp_insert_term($row['Group'], 'product_cat');
+        }
+        if (!is_wp_error($g_term) && isset($g_term['term_id'])) {
+            $cat_ids[] = (int) $g_term['term_id'];
+        }
+    }
+    if ($row['Category'] !== '') {
+        $parent_id = !empty($cat_ids) ? $cat_ids[0] : 0;
+        $c_term    = term_exists($row['Category'], 'product_cat', $parent_id);
+        if (!$c_term) {
+            $c_term = wp_insert_term($row['Category'], 'product_cat', ['parent' => $parent_id]);
+        }
+        if (!is_wp_error($c_term) && isset($c_term['term_id'])) {
+            $cat_ids[] = (int) $c_term['term_id'];
+        }
+    }
+    if (!empty($cat_ids)) {
+        wp_set_object_terms($product_id, array_unique($cat_ids), 'product_cat', false);
+    }
+
+    // Атрибути для фільтрації
+    keramika_set_product_attribute_term($product_id, 'pa_brand', 'Бренд', $row['Brand']);
+    keramika_set_product_attribute_term($product_id, 'pa_collection', 'Колекція', $row['Collections']);
+    keramika_set_product_attribute_term($product_id, 'pa_color', 'Колір', $row['Colors']);
+    keramika_set_product_attribute_term($product_id, 'pa_surface', 'Поверхня', $row['Surfaces']);
+    keramika_set_product_attribute_term($product_id, 'pa_material', 'Матеріал', $row['Material']);
+
+    // Метаполя для синхронізації та РРЦ
+    update_post_meta($product_id, '_catalog_code', $row['Code']);
+    update_post_meta($product_id, '_catalog_articul', $row['Articul']);
+    update_post_meta($product_id, '_catalog_rrc_price', $row['RrcPrice']);
+    update_post_meta($product_id, '_catalog_status', $row['Status']);
+    update_post_meta($product_id, '_catalog_available', $row['Available']);
+    update_post_meta($product_id, '_catalog_measure', $row['Measure']);
+    update_post_meta($product_id, '_catalog_meters_in_pkg', $row['MetersInPackage']);
+    update_post_meta($product_id, '_catalog_pcs_in_pkg', $row['PiecesInPackage']);
+    update_post_meta($product_id, '_catalog_action', $row['Action']);
+    update_post_meta($product_id, '_catalog_sale', $row['Sale']);
+    update_post_meta($product_id, '_catalog_images_raw', $row['Images']);
     update_post_meta($product_id, '_supplier_last_sync', current_time('Y-m-d H:i:s'));
 
-    return true;
+    if ($download_images && $row['Images'] !== '') {
+        keramika_sync_product_images($product_id, $row['Images']);
+    }
+
+    return ['status' => $is_new ? 'created' : 'updated', 'id' => $product_id];
+}
+
+/**
+ * Завантажуємо зображення товару в медіабібліотеку WordPress
+ */
+function keramika_sync_product_images($product_id, $images_csv) {
+    require_once ABSPATH . 'wp-admin/includes/media.php';
+    require_once ABSPATH . 'wp-admin/includes/file.php';
+    require_once ABSPATH . 'wp-admin/includes/image.php';
+
+    $urls = array_filter(array_map('trim', explode(',', $images_csv)));
+    if (empty($urls)) {
+        return 0;
+    }
+
+    $attachment_ids = [];
+    foreach ($urls as $url) {
+        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+            continue;
+        }
+
+        // Перевіряємо, чи вже завантажували цей URL
+        $existing = get_posts([
+            'post_type'      => 'attachment',
+            'posts_per_page' => 1,
+            'meta_key'       => '_source_image_url',
+            'meta_value'     => $url,
+            'fields'         => 'ids',
+        ]);
+
+        if (!empty($existing)) {
+            $attachment_ids[] = (int) $existing[0];
+            continue;
+        }
+
+        $att_id = media_sideload_image($url, $product_id, null, 'id');
+        if (!is_wp_error($att_id) && $att_id) {
+            update_post_meta($att_id, '_source_image_url', $url);
+            $attachment_ids[] = (int) $att_id;
+        }
+    }
+
+    if (!empty($attachment_ids)) {
+        set_post_thumbnail($product_id, $attachment_ids[0]);
+        if (count($attachment_ids) > 1) {
+            update_post_meta($product_id, '_product_image_gallery', implode(',', array_slice($attachment_ids, 1)));
+        }
+    }
+
+    return count($attachment_ids);
+}
+
+/**
+ * AJAX-обробник покрокового імпорту товарів та зображень
+ */
+add_action('wp_ajax_keramika_import_batch', 'keramika_ajax_import_batch');
+function keramika_ajax_import_batch() {
+    check_ajax_referer('keramika_import_nonce', 'nonce');
+
+    if (!current_user_can('manage_woocommerce')) {
+        wp_send_json_error(['message' => 'Недостатньо прав.']);
+    }
+
+    $mode       = isset($_POST['mode']) ? sanitize_text_field($_POST['mode']) : 'products';
+    $offset     = isset($_POST['offset']) ? max(0, intval($_POST['offset'])) : 0;
+    $batch_size = ($mode === 'images') ? 10 : 50;
+
+    $dir      = keramika_get_import_dir();
+    $products = keramika_load_base_products($dir);
+
+    if (is_wp_error($products)) {
+        wp_send_json_error(['message' => $products->get_error_message()]);
+    }
+
+    $total = count($products);
+    $slice = array_slice($products, $offset, $batch_size);
+
+    $created = 0;
+    $updated = 0;
+    $img_ok  = 0;
+
+    foreach ($slice as $row) {
+        if ($mode === 'products') {
+            $res = keramika_upsert_single_product($row, false);
+            if ($res['status'] === 'created') {
+                $created++;
+            } elseif ($res['status'] === 'updated') {
+                $updated++;
+            }
+        } elseif ($mode === 'images') {
+            $pid = wc_get_product_id_by_sku($row['Code']);
+            if ($pid && $row['Images'] !== '') {
+                $count = keramika_sync_product_images($pid, $row['Images']);
+                if ($count > 0) {
+                    $img_ok++;
+                }
+            }
+        }
+    }
+
+    $next_offset = $offset + count($slice);
+    $done        = ($next_offset >= $total);
+
+    wp_send_json_success([
+        'done'        => $done,
+        'next_offset' => $next_offset,
+        'total'       => $total,
+        'created'     => $created,
+        'updated'     => $updated,
+        'img_ok'      => $img_ok,
+    ]);
+}
+
+/**
+ * Сторінка управління імпортом в адмінці WordPress
+ */
+function keramika_render_catalog_importer_page() {
+    $dir      = keramika_get_import_dir();
+    $products = keramika_load_base_products($dir);
+    $count    = is_wp_error($products) ? 0 : count($products);
+    $nonce    = wp_create_nonce('keramika_import_nonce');
+    ?>
+    <div class="wrap">
+        <h1>Імпорт каталогу та зображень</h1>
+        <p>Покладіть файли каталогу та прайси РРЦ у папку: <code><?php echo esc_html($dir); ?></code></p>
+        <p><strong>Знайдено товарів в основному XML:</strong> <span id="total-products-count"><?php echo (int) $count; ?></span></p>
+
+        <?php if (is_wp_error($products)) : ?>
+            <div class="notice notice-error"><p><?php echo esc_html($products->get_error_message()); ?></p></div>
+        <?php else : ?>
+            <p>
+                <button type="button" class="button button-primary" id="btn-import-products">
+                    Крок 1: Імпортувати / оновити товари (пачками по 50)
+                </button>
+                <button type="button" class="button button-secondary" id="btn-import-images" style="margin-left:8px;">
+                    Крок 2: Завантажити зображення в медіабібліотеку (пачками по 10)
+                </button>
+            </p>
+            <div id="import-progress-box" style="margin-top:15px;padding:12px;background:#fff;border:1px solid #ccd0d4;max-width:700px;">
+                <div id="import-status-text">Готово до запуску.</div>
+                <progress id="import-progress-bar" value="0" max="<?php echo (int) $count; ?>" style="width:100%;height:22px;margin-top:8px;"></progress>
+            </div>
+        <?php endif; ?>
+    </div>
+
+    <script>
+    (function() {
+        const ajaxUrl = <?php echo json_encode(admin_url('admin-ajax.php')); ?>;
+        const nonce   = <?php echo json_encode($nonce); ?>;
+        const statusEl = document.getElementById('import-status-text');
+        const barEl    = document.getElementById('import-progress-bar');
+
+        let totals = { created: 0, updated: 0, img_ok: 0 };
+
+        function runBatch(mode, offset) {
+            const formData = new URLSearchParams();
+            formData.append('action', 'keramika_import_batch');
+            formData.append('nonce', nonce);
+            formData.append('mode', mode);
+            formData.append('offset', offset);
+
+            fetch(ajaxUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: formData.toString()
+            })
+            .then(r => r.json())
+            .then(res => {
+                if (!res.success) {
+                    statusEl.textContent = 'Помилка: ' + (res.data && res.data.message ? res.data.message : 'Невідома помилка');
+                    return;
+                }
+
+                const d = res.data;
+                totals.created += d.created || 0;
+                totals.updated += d.updated || 0;
+                totals.img_ok  += d.img_ok || 0;
+
+                barEl.max   = d.total;
+                barEl.value = d.next_offset;
+
+                if (mode === 'products') {
+                    statusEl.textContent = `Товари: оброблено ${d.next_offset} з ${d.total} (створено: ${totals.created}, оновлено: ${totals.updated})`;
+                } else {
+                    statusEl.textContent = `Зображення: оброблено товарів ${d.next_offset} з ${d.total} (оновлено фото у товарів: ${totals.img_ok})`;
+                }
+
+                if (!d.done) {
+                    runBatch(mode, d.next_offset);
+                } else {
+                    statusEl.textContent += ' — Завершено!';
+                }
+            })
+            .catch(() => {
+                statusEl.textContent = 'Мережева помилка або таймаут запиту. Спробуйте запустити знову.';
+            });
+        }
+
+        const btnProd = document.getElementById('btn-import-products');
+        if (btnProd) {
+            btnProd.addEventListener('click', function() {
+                totals = { created: 0, updated: 0, img_ok: 0 };
+                barEl.value = 0;
+                statusEl.textContent = 'Запуск імпорту товарів...';
+                runBatch('products', 0);
+            });
+        }
+
+        const btnImg = document.getElementById('btn-import-images');
+        if (btnImg) {
+            btnImg.addEventListener('click', function() {
+                totals = { created: 0, updated: 0, img_ok: 0 };
+                barEl.value = 0;
+                statusEl.textContent = 'Запуск завантаження зображень...';
+                runBatch('images', 0);
+            });
+        }
+    })();
+    </script>
+    <?php
 }

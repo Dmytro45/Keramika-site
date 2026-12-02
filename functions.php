@@ -208,9 +208,7 @@ remove_action('woocommerce_proceed_to_checkout', 'woocommerce_button_proceed_to_
 remove_action('woocommerce_proceed_to_checkout', 'keramika_cart_phone_order_cta', 15);
 remove_action('woocommerce_proceed_to_checkout', 'keramika_render_contact_cta_box', 25);
 
-add_action('woocommerce_widget_shopping_cart_buttons', function () {
-    remove_action('woocommerce_widget_shopping_cart_buttons', 'woocommerce_widget_shopping_cart_proceed_to_checkout', 20);
-}, 5);
+
 
 add_action('wp_footer', 'keramika_inject_cart_order_button_script');
 function keramika_inject_cart_order_button_script() {
@@ -727,6 +725,7 @@ function keramika_card_interactions_script() {
             });
         });
     });
+    require_once get_template_directory() . '/inc/catalog-importer.php';
     </script>
     <?php
 }
