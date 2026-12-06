@@ -1,8 +1,5 @@
 <?php
 
-/**
- * Базові налаштування теми та підтримка WooCommerce
- */
 function keramika_theme_setup() {
     add_theme_support('title-tag');
     add_theme_support('post-thumbnails');
@@ -29,9 +26,6 @@ add_action('after_setup_theme', 'keramika_theme_setup');
 add_filter('woocommerce_enqueue_styles', '__return_empty_array');
 add_filter('woocommerce_show_page_title', '__return_false');
 
-/**
- * Підключення стилів та скриптів
- */
 function keramika_enqueue_assets() {
     wp_enqueue_style('bootstrap-css', 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css', [], '5.3.3');
     wp_enqueue_style('keramika-style', get_stylesheet_uri(), ['bootstrap-css'], '1.0');
@@ -42,9 +36,6 @@ function keramika_enqueue_assets() {
 }
 add_action('wp_enqueue_scripts', 'keramika_enqueue_assets');
 
-/**
- * Реєстрація сайдбару фільтрів
- */
 function keramika_widgets_init() {
     register_sidebar([
         'name'          => 'Сайдбар каталогу (фільтри)',
@@ -58,14 +49,8 @@ function keramika_widgets_init() {
 }
 add_action('widgets_init', 'keramika_widgets_init');
 
-/**
- * Синхронізація з постачальниками
- */
-require_once get_template_directory() . '/inc/supplier-sync.php';
+require_once get_template_directory() . '/inc/catalog-importer.php';
 
-/**
- * Картки товарів у каталозі та на сторінці товару
- */
 add_action('woocommerce_after_shop_loop_item_title', 'keramika_show_sku_in_loop', 5);
 function keramika_show_sku_in_loop() {
     global $product;
@@ -128,7 +113,10 @@ function keramika_action_buttons_in_loop($html, $product) {
             Детальніше
         </a>
 
-        <?php if ($product->is_purchasable() && $product->is_in_stock()) : ?>
+        <?php
+        $has_valid_price = $product->get_price() !== '' && (float) $product->get_price() > 0;
+        if ($product->is_purchasable() && $product->is_in_stock() && $has_valid_price) :
+        ?>
             <a href="<?php echo $add_url; ?>"
                data-quantity="1"
                data-product_id="<?php echo esc_attr($pid); ?>"
@@ -145,7 +133,7 @@ function keramika_action_buttons_in_loop($html, $product) {
             </a>
         <?php else : ?>
             <a href="<?php echo esc_url(home_url('/kontakty/')); ?>" class="btn btn-outline-brand btn-sm">
-                Уточнити
+                Уточнити ціну
             </a>
         <?php endif; ?>
     </div>
@@ -201,14 +189,9 @@ function keramika_render_contact_cta_box() {
     <?php
 }
 
-/**
- * Кошик: кнопка "Оформити замовлення" -> модалка -> дзвінок у магазин
- */
 remove_action('woocommerce_proceed_to_checkout', 'woocommerce_button_proceed_to_checkout', 20);
 remove_action('woocommerce_proceed_to_checkout', 'keramika_cart_phone_order_cta', 15);
 remove_action('woocommerce_proceed_to_checkout', 'keramika_render_contact_cta_box', 25);
-
-
 
 add_action('wp_footer', 'keramika_inject_cart_order_button_script');
 function keramika_inject_cart_order_button_script() {
@@ -296,9 +279,6 @@ add_action('template_redirect', function () {
     }
 });
 
-/**
- * AJAX-фрагмент лічильника кошика та завантаження карток у Вподобання
- */
 add_filter('woocommerce_add_to_cart_fragments', 'keramika_cart_count_fragment');
 function keramika_cart_count_fragment($fragments) {
     ob_start();
@@ -405,9 +385,6 @@ function keramika_load_favorites_handler() {
     wp_send_json_success(['html' => ob_get_clean()]);
 }
 
-/**
- * Фронтенд-скрипти: вподобання, лівий каталог по наведенню, мобільне меню, кошик
- */
 add_action('wp_footer', 'keramika_card_interactions_script');
 function keramika_card_interactions_script() {
     ?>
@@ -442,7 +419,6 @@ function keramika_card_interactions_script() {
 
         updateHeaderFavCount();
 
-        // Мобільна бургер-шторка
         const drawerOpenBtn  = document.getElementById('mobile-drawer-open');
         const drawerCloseBtn = document.getElementById('mobile-drawer-close');
         const drawerEl       = document.getElementById('mobile-nav-drawer');
@@ -491,7 +467,6 @@ function keramika_card_interactions_script() {
             });
         }
 
-       // Лівий горизонтальний каталог: наведення на "КАТАЛОГ" -> список категорій -> наведення на категорію -> підкатегорії
         const sideCatalogWrap    = document.getElementById('left-edge-catalog');
         const sideCatalogTrigger = document.getElementById('left-catalog-trigger');
         const sideCatsDropdown = document.getElementById('left-catalog-cats-list');
@@ -499,6 +474,8 @@ function keramika_card_interactions_script() {
 
         if (sideCatalogWrap && sideCatalogTrigger && sideCatsDropdown && sideCatalogFlyout) {
             let hoverCloseTimer = null;
+            const sideParents = sideCatsDropdown.querySelectorAll('[data-side-target]');
+            const sidePanes   = sideCatalogFlyout.querySelectorAll('.side-catalog-pane');
 
             function openCatsDropdown() {
                 clearTimeout(hoverCloseTimer);
@@ -581,9 +558,6 @@ function keramika_card_interactions_script() {
                 }
             });
 
-            const sideParents = sideCatsDropdown.querySelectorAll('[data-side-target]');
-            const sidePanes   = sideCatalogFlyout.querySelectorAll('.side-catalog-pane');
-
             sideParents.forEach(function (item) {
                 item.addEventListener('mouseenter', function () {
                     const targetId = item.getAttribute('data-side-target');
@@ -604,7 +578,6 @@ function keramika_card_interactions_script() {
             });
         }
 
-        // Сердечка та фільтр обраних на поточній сторінці
         function applyFavoriteFilter() {
             const favs = getFavorites();
             document.querySelectorAll('.woocommerce ul.products li.product').forEach(function (card) {
@@ -672,7 +645,6 @@ function keramika_card_interactions_script() {
             });
         }
 
-        // Анімація кнопок кошика
         function markButtonInCart(btn) {
             if (!btn) return;
             btn.classList.remove('loading', 'added');
@@ -725,7 +697,87 @@ function keramika_card_interactions_script() {
             });
         });
     });
-    require_once get_template_directory() . '/inc/catalog-importer.php';
     </script>
     <?php
+}
+
+add_filter('woocommerce_get_price_html', 'keramika_custom_zero_price_html', 20, 2);
+function keramika_custom_zero_price_html($price_html, $product) {
+    if (!$product) {
+        return $price_html;
+    }
+
+    $raw_price = $product->get_price();
+    if ($raw_price === '' || (float) $raw_price <= 0) {
+        return '<span class="fw-semibold text-muted" style="font-size: 0.95rem;">Ціну уточнюйте</span>';
+    }
+
+    return $price_html;
+}
+
+add_filter('woocommerce_is_purchasable', 'keramika_disable_purchase_on_zero_price', 20, 2);
+function keramika_disable_purchase_on_zero_price($purchasable, $product) {
+    if (!$product) {
+        return $purchasable;
+    }
+
+    $raw_price = $product->get_price();
+    if ($raw_price === '' || (float) $raw_price <= 0) {
+        return false;
+    }
+
+    return $purchasable;
+}
+
+add_filter('woocommerce_placeholder_img', 'keramika_custom_placeholder_html', 20, 3);
+function keramika_custom_placeholder_html($html, $size, $dimensions) {
+    return '<div class="keramika-img-placeholder d-flex flex-column align-items-center justify-content-center text-center p-3 rounded-3" style="aspect-ratio: 4 / 3; width: 100%; background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%); border: 1px dashed #fdba74; color: #9a3412;">'
+         . '<div style="width: 44px; height: 44px; border-radius: 12px; background: #ffffff; border: 1px solid #fdba74; display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; padding: 8px; margin-bottom: 10px;">'
+         . '<span style="border-radius: 2px; background: #f97316;"></span>'
+         . '<span style="border-radius: 2px; background: #fb923c; opacity: 0.55;"></span>'
+         . '<span style="border-radius: 2px; background: #fb923c; opacity: 0.55;"></span>'
+         . '<span style="border-radius: 2px; background: #f97316;"></span>'
+         . '</div>'
+         . '<div class="fw-semibold small" style="color: #9a3412;">Фото очікується</div>'
+         . '<div style="font-size: 0.75rem; color: #c2410c;">Уточнюйте у менеджера</div>'
+         . '</div>';
+}
+
+function keramika_single_gallery_placeholder_html() {
+    return '<div class="keramika-single-placeholder d-flex flex-column align-items-center justify-content-center text-center p-4 rounded-4" style="min-height: 360px; width: 100%; background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%); border: 1px dashed #fdba74; color: #9a3412;">'
+         . '<div style="width: 58px; height: 58px; border-radius: 16px; background: #ffffff; border: 1px solid #fdba74; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 11px; margin-bottom: 14px;">'
+         . '<span style="border-radius: 3px; background: #f97316;"></span>'
+         . '<span style="border-radius: 3px; background: #fb923c; opacity: 0.55;"></span>'
+         . '<span style="border-radius: 3px; background: #fb923c; opacity: 0.55;"></span>'
+         . '<span style="border-radius: 3px; background: #f97316;"></span>'
+         . '</div>'
+         . '<div class="fw-bold mb-1" style="color: #9a3412; font-size: 1.05rem;">Фото товару очікується</div>'
+         . '<div class="small" style="color: #c2410c;">Уточнюйте зовнішній вигляд та наявність у менеджера</div>'
+         . '</div>';
+}
+
+add_filter('woocommerce_single_product_image_thumbnail_html', 'keramika_replace_single_product_placeholder', 20, 2);
+function keramika_replace_single_product_placeholder($html, $post_thumbnail_id) {
+    if (!$post_thumbnail_id) {
+        return keramika_single_gallery_placeholder_html();
+    }
+    return $html;
+}
+
+add_filter('woocommerce_gallery_image_html', 'keramika_replace_gallery_image_placeholder', 20, 2);
+function keramika_replace_gallery_image_placeholder($html, $attachment_id) {
+    if (!$attachment_id) {
+        return keramika_single_gallery_placeholder_html();
+    }
+    return $html;
+}
+
+add_filter('loop_shop_columns', 'keramika_loop_columns', 20);
+function keramika_loop_columns() {
+    return 4;
+}
+
+add_filter('loop_shop_per_page', 'keramika_products_per_page', 20);
+function keramika_products_per_page($cols) {
+    return 16;
 }
