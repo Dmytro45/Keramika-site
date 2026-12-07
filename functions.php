@@ -807,3 +807,460 @@ function keramika_prefer_non_drawing_thumbnail($image_id, $product) {
 
     return $image_id;
 }
+add_action('wp_footer', 'keramika_single_product_gallery_arrows_swipe');
+function keramika_single_product_gallery_arrows_swipe() {
+    if (!function_exists('is_product') || !is_product()) {
+        return;
+    }
+    ?>
+    <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const gallery = document.querySelector('.woocommerce div.product div.images');
+        if (!gallery) return;
+
+        function getFlexThumbs() {
+            return Array.from(gallery.querySelectorAll('ol.flex-control-thumbs li img'));
+        }
+
+        function getSlides() {
+            return Array.from(gallery.querySelectorAll('.woocommerce-product-gallery__image'));
+        }
+
+        function getTotalSlides() {
+            const thumbs = getFlexThumbs();
+            if (thumbs.length > 1) return thumbs.length;
+            const slides = getSlides();
+            return slides.length;
+        }
+
+        if (getTotalSlides() <= 1) return;
+
+        if (getComputedStyle(gallery).position === 'static') {
+            gallery.style.position = 'relative';
+        }
+
+        function getCurrentIndex() {
+            const thumbs = getFlexThumbs();
+            if (thumbs.length > 1) {
+                const activeIdx = thumbs.findIndex(function (img) {
+                    return img.classList.contains('flex-active');
+                });
+                if (activeIdx !== -1) return activeIdx;
+            }
+
+            if (window.jQuery && window.jQuery(gallery).data('flexslider')) {
+                const fs = window.jQuery(gallery).data('flexslider');
+                if (typeof fs.currentSlide === 'number') {
+                    return fs.currentSlide;
+                }
+            }
+
+            const slides = getSlides();
+            const visibleIdx = slides.findIndex(function (slide) {
+                return slide.style.display !== 'none' && getComputedStyle(slide).display !== 'none';
+            });
+            return visibleIdx !== -1 ? visibleIdx : 0;
+        }
+
+        function syncVisualState(index) {
+            const thumbs = getFlexThumbs();
+            if (thumbs.length > 1) {
+                thumbs.forEach(function (img, idx) {
+                    img.classList.toggle('flex-active', idx === index);
+                });
+            }
+        }
+
+        function goToSlide(targetIndex) {
+            const total = getTotalSlides();
+            if (total <= 1) return;
+
+            const normalizedIndex = ((targetIndex % total) + total) % total;
+            const thumbs = getFlexThumbs();
+
+            if (thumbs.length === total && thumbs[normalizedIndex]) {
+                thumbs[normalizedIndex].click();
+                setTimeout(function () {
+                    syncVisualState(normalizedIndex);
+                }, 40);
+                return;
+            }
+
+            if (window.jQuery && window.jQuery(gallery).data('flexslider')) {
+                window.jQuery(gallery).data('flexslider').flexAnimate(normalizedIndex, true);
+                setTimeout(function () {
+                    syncVisualState(normalizedIndex);
+                }, 40);
+                return;
+            }
+
+            const slides = getSlides();
+            slides.forEach(function (slide, idx) {
+                slide.style.display = idx === normalizedIndex ? '' : 'none';
+            });
+            syncVisualState(normalizedIndex);
+        }
+
+        const prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.className = 'keramika-gallery-nav-btn keramika-gallery-prev';
+        prevBtn.setAttribute('aria-label', 'Попереднє зображення');
+        prevBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>';
+
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'keramika-gallery-nav-btn keramika-gallery-next';
+        nextBtn.setAttribute('aria-label', 'Наступне зображення');
+        nextBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>';
+
+        prevBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            goToSlide(getCurrentIndex() - 1);
+        });
+
+        nextBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            goToSlide(getCurrentIndex() + 1);
+        });
+
+        gallery.appendChild(prevBtn);
+        gallery.appendChild(nextBtn);
+
+        gallery.addEventListener('click', function (e) {
+            const clickedThumb = e.target.closest('ol.flex-control-thumbs li img');
+            if (!clickedThumb) return;
+            const thumbs = getFlexThumbs();
+            const idx = thumbs.indexOf(clickedThumb);
+            if (idx !== -1) {
+                setTimeout(function () {
+                    syncVisualState(idx);
+                }, 40);
+            }
+        });
+
+        const swipeArea =
+            gallery.querySelector('.flex-viewport') ||
+            gallery.querySelector('.woocommerce-product-gallery__wrapper') ||
+            gallery;
+
+        let touchStartX = 0;
+        let touchStartY = 0;
+
+        swipeArea.addEventListener('touchstart', function (e) {
+            if (!e.touches || !e.touches.length) return;
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+        }, { passive: true });
+
+        swipeArea.addEventListener('touchend', function (e) {
+            if (!e.changedTouches || !e.changedTouches.length) return;
+            const dx = e.changedTouches[0].clientX - touchStartX;
+            const dy = e.changedTouches[0].clientY - touchStartY;
+
+            if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                if (dx < 0) {
+                    goToSlide(getCurrentIndex() + 1);
+                } else {
+                    goToSlide(getCurrentIndex() - 1);
+                }
+            }
+        }, { passive: true });
+    });
+    </script>
+    <?php
+}
+function keramika_is_likely_technical_drawing($attachment_id) {
+    $attachment_id = (int) $attachment_id;
+    if ($attachment_id <= 0) {
+        return false;
+    }
+
+    $file = strtolower((string) get_post_meta($attachment_id, '_wp_attached_file', true));
+    $alt  = strtolower((string) get_post_meta($attachment_id, '_wp_attachment_image_alt', true));
+    $post = get_post($attachment_id);
+    $title = $post ? strtolower((string) $post->post_title) : '';
+
+    $haystack = $file . ' ' . $alt . ' ' . $title;
+
+    $drawing_patterns = [
+        'scheme', 'shema', 'draw', 'drawing', 'tech', 'plan', 'size', 'dim',
+        'dimension', 'sketch', 'blueprint', 'cad', 'diagram', 'chertezh',
+        'instr', 'manual', 'montazh', 'схема', 'креслен', 'чертеж', 'размер',
+        'розмір', 'габарит', 'монтаж', 'інструкц', 'инструкц', '_s.', '_d.', '_t.'
+    ];
+
+    foreach ($drawing_patterns as $pattern) {
+        if (strpos($haystack, $pattern) !== false) {
+            return true;
+        }
+    }
+
+    // Часто креслення в XML мають суфікси на кшталт _02, _tech, _line або дуже витягнуті пропорції
+    $meta = wp_get_attachment_metadata($attachment_id);
+    if (is_array($meta) && !empty($meta['width']) && !empty($meta['height'])) {
+        $w = (int) $meta['width'];
+        $h = (int) $meta['height'];
+        if ($w > 0 && $h > 0) {
+            $ratio = max($w / $h, $h / $w);
+            // Дуже витягнуті схеми/таблиці/смужки часто мають пропорцію > 2.2
+            if ($ratio > 2.2) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+add_action('init', 'keramika_remove_added_tile_subcategories_once', 35);
+function keramika_remove_added_tile_subcategories_once() {
+    if (is_admin() && wp_doing_ajax()) {
+        return;
+    }
+    if (!taxonomy_exists('product_cat')) {
+        return;
+    }
+    if (get_option('keramika_tile_subcats_removed_v1')) {
+        return;
+    }
+
+    $added_names = [
+        'Ванна кімната',
+        'Кухня',
+        'Коридор',
+        'Тераса',
+        'Клінкер',
+        'Мозаїка',
+        'Сходинки',
+        'Універсальна декорація на стіну',
+    ];
+
+    $parent_term = get_term_by('name', 'Плитка', 'product_cat');
+    $parent_id   = ($parent_term && !is_wp_error($parent_term)) ? (int) $parent_term->term_id : 0;
+
+    foreach ($added_names as $name) {
+        $term = $parent_id ? get_term_by('name', $name, 'product_cat') : null;
+        if (!$term || is_wp_error($term)) {
+            $term = get_term_by('name', $name, 'product_cat');
+        }
+
+        if ($term && !is_wp_error($term)) {
+            // Видаляємо саме як дочірню підкатегорію плитки або з цим іменем, якщо вона створювалась нами
+            if (!$parent_id || (int) $term->parent === $parent_id || (int) $term->parent === 0) {
+                wp_delete_term((int) $term->term_id, 'product_cat');
+            }
+        }
+    }
+
+    if ($parent_id > 0) {
+        wp_update_term_count_now([$parent_id], 'product_cat');
+    }
+
+    update_option('keramika_tile_subcats_removed_v1', 1);
+}
+add_action('init', 'keramika_force_remove_tile_subcategories_v2', 35);
+function keramika_force_remove_tile_subcategories_v2() {
+    if (is_admin() && wp_doing_ajax()) {
+        return;
+    }
+    if (!taxonomy_exists('product_cat')) {
+        return;
+    }
+    if (get_option('keramika_tile_subcats_removed_v2')) {
+        return;
+    }
+
+    $added_names = [
+        'Ванна кімната',
+        'Кухня',
+        'Коридор',
+        'Тераса',
+        'Клінкер',
+        'Мозаїка',
+        'Сходинки',
+        'Універсальна декорація на стіну',
+    ];
+
+    $terms = get_terms([
+        'taxonomy'   => 'product_cat',
+        'hide_empty' => false,
+        'name'       => $added_names,
+    ]);
+
+    if (!is_wp_error($terms) && !empty($terms)) {
+        foreach ($terms as $term) {
+            wp_delete_term((int) $term->term_id, 'product_cat');
+        }
+    }
+
+    delete_option('product_cat_children');
+    wp_cache_flush();
+
+    update_option('keramika_tile_subcats_removed_v2', 1);
+}
+/**
+ * Кастомізація сторінки одного товару:
+ * - нежирний заголовок
+ * - стилізована ціна
+ * - видалення product_meta (Артикул / Категорії)
+ * - перенесення опису в праву колонку замість нижніх табів
+ */
+add_action('wp', 'keramika_customize_single_product_layout');
+function keramika_customize_single_product_layout() {
+    if (!is_product()) {
+        return;
+    }
+
+    // 1. Прибираємо рядок "Артикул: ... Категорії: ..."
+    remove_action('woocommerce_single_product_summary', 'woocommerce_template_single_meta', 40);
+
+    // 2. Прибираємо нижні таби ("Опис" / "Додаткова інформація") знизу під галереєю
+    remove_action('woocommerce_after_single_product_summary', 'woocommerce_output_product_data_tabs', 10);
+
+    // 3. Виводимо опис у правій колонці під кнопками та наявністю
+    add_action('woocommerce_single_product_summary', 'keramika_render_right_column_description', 45);
+}
+
+function keramika_render_right_column_description() {
+    global $product;
+    if (!$product) {
+        return;
+    }
+
+    $description = trim((string) $product->get_description());
+    if ($description === '') {
+        $description = trim((string) $product->get_short_description());
+    }
+
+    if ($description === '') {
+        return;
+    }
+    ?>
+    <div class="keramika-product-right-desc">
+        <div class="keramika-product-right-desc__title">Опис та характеристики</div>
+        <div class="keramika-product-right-desc__content">
+            <?php echo wpautop(wp_kses_post($description)); ?>
+        </div>
+    </div>
+    <?php
+}
+
+add_action('wp_head', 'keramika_single_product_custom_styles', 99);
+function keramika_single_product_custom_styles() {
+    ?>
+    <style>
+        /* === 1. Сторінка одного товару (тут ціна — головний акцент) === */
+        .single-product div.product .summary .product_title,
+        .single-product .product_title.entry-title {
+            font-weight: 500 !important;
+            font-size: 26px !important;
+            line-height: 1.32 !important;
+            color: #1f242d !important;
+            margin-bottom: 16px !important;
+        }
+
+        .single-product div.product .summary p.price,
+        .single-product div.product .summary span.price {
+            display: inline-flex !important;
+            align-items: baseline;
+            flex-wrap: wrap;
+            gap: 10px;
+            background: #fff8f3;
+            border: 1px solid #ffd8be;
+            border-left: 4px solid #f26522;
+            border-radius: 10px;
+            padding: 10px 18px !important;
+            margin: 0 0 18px 0 !important;
+            font-size: 28px !important;
+            font-weight: 600 !important;
+            line-height: 1.2 !important;
+            color: #1f242d !important;
+        }
+
+        .single-product div.product .summary p.price ins {
+            text-decoration: none !important;
+            background: transparent !important;
+            color: #f26522 !important;
+            font-weight: 600 !important;
+        }
+
+        .single-product div.product .summary p.price del {
+            font-size: 18px !important;
+            font-weight: 400 !important;
+            color: #8c95a4 !important;
+        }
+
+        .single-product div.product .summary .product_meta {
+            display: none !important;
+        }
+
+        .keramika-product-right-desc {
+            margin-top: 20px;
+            padding: 16px 18px;
+            background: #f8fafc;
+            border: 1px solid #e6ebf1;
+            border-radius: 12px;
+        }
+
+        .keramika-product-right-desc__title {
+            font-size: 16px;
+            font-weight: 500;
+            color: #1f242d;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #e6ebf1;
+        }
+
+        .keramika-product-right-desc__content {
+            font-size: 14px;
+            line-height: 1.6;
+            color: #4b5563;
+        }
+
+        .keramika-product-right-desc__content p {
+            margin: 0 0 8px 0;
+        }
+
+        .keramika-product-right-desc__content p:last-child {
+            margin-bottom: 0;
+        }
+
+        /* === 2. Картки товарів на головній, у каталозі та супутніх === */
+        body:not(.single-product) ul.products li.product .price,
+        body:not(.single-product) .products .product .price {
+            display: flex !important;
+            align-items: baseline;
+            flex-wrap: wrap;
+            gap: 8px;
+            background: transparent !important;
+            border: none !important;
+            border-radius: 0 !important;
+            padding: 0 !important;
+            margin: 8px 0 14px 0 !important;
+            font-size: 18px !important;
+            font-weight: 600 !important;
+            line-height: 1.25 !important;
+            color: #1f242d !important;
+            letter-spacing: -0.01em;
+        }
+
+        body:not(.single-product) ul.products li.product .price ins,
+        body:not(.single-product) .products .product .price ins {
+            text-decoration: none !important;
+            background: transparent !important;
+            color: #f26522 !important;
+            font-weight: 600 !important;
+        }
+
+        body:not(.single-product) ul.products li.product .price del,
+        body:not(.single-product) .products .product .price del {
+            font-size: 14px !important;
+            font-weight: 400 !important;
+            color: #9ca3af !important;
+            opacity: 1 !important;
+        }
+    </style>
+    <?php
+}

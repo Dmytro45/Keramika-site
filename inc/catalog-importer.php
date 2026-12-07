@@ -239,33 +239,22 @@ function keramika_extract_product_subject($raw_name, $brand = '', $collection = 
         return '';
     }
 
-    // 1. Прибираємо всі стартові дужки з кодами, навіть якщо без пробілу після дужки: "(6755 )LEONARDO..."
-    $text = preg_replace('/^\s*\([^)]*\)\s*/u', '', $text);
-
-    // 2. Прибираємо стартові артикули та цифрові/латинські коди типу "154.452.00.1 ", "10426N1-00 ", "0005213 "
-    $text = preg_replace('/^(?:[A-Z0-9]+(?:[.\-\/][A-Z0-9]+)+|\d+)\s+/u', '', $text);
-
-    // 3. Якщо назва починається з латинської колекції/коду перед українським словом (напр. "LEONARDO Склянка..."),
-    // зрізаємо латинський префікс до першого кириличного слова
-    if (preg_match('/^[^А-Яа-яІіЇїЄєҐґ]+([А-ЯІЇЄҐа-яіїєґ].*)$/u', $text, $m)) {
-        $text = $m[1];
+    // 1. Прибираємо всі початкові дужки з кодами/артикулами: "(8563)", "(125617+126222)", "(аліканте)"
+    while (preg_match('/^\s*\([^)]*\)\s*/u', $text)) {
+        $text = preg_replace('/^\s*\([^)]*\)\s*/u', '', $text);
     }
 
-    // 4. Прибираємо бренд із тексту (бо додамо його окремо після назви)
-    if ($brand !== '') {
-        $text = preg_replace('/\b' . preg_quote($brand, '/') . '\b/iu', ' ', $text);
-    }
+    // 2. Прибираємо початкові тире/дефіси
+    $text = preg_replace('/^[\s\-–—•·]+/u', '', $text);
 
-    // 5. Прибираємо назву колекції, якщо вона стоїть у середині (напр. "Тумба WAVE 80" -> "Тумба")
-    if ($collection !== '') {
-        $text = preg_replace('/\b' . preg_quote($collection, '/') . '\b/iu', ' ', $text);
-    }
+    // 3. Прибираємо кодові/артикулярні префікси на початку (напр. "10426N1-00 ", "154.452.00.1 ", "90 02 ", "0005213 ")
+    // але НЕ чіпаємо звичайні слова та назви моделей/лінійок на кшталт "Profi E-110" або "Harrow Inserto Stripes"
+    $text = preg_replace('/^(?:[A-Z0-9]{2,}(?:[.\-\/][A-Z0-9]+)+|\d{2,}(?:\s+\d{1,3})*)\s+/u', '', $text);
 
-    // 6. Прибираємо хвости після коми, дужки з сортом, цифри моделей/розмірів у середині та зайві уточнення
-    $text = preg_replace('/,.*$/u', '', $text);
+    // 4. Прибираємо зайві технічні примітки про сорт
     $text = preg_replace('/\s*\(\d+\s*сорт\)\s*/iu', ' ', $text);
-    $text = preg_replace('/\s+(?:на|з|із|під|для|в комплекті)\s+.*$/iu', '', $text);
-    $text = preg_replace('/\s+\d+(?:[xх×\/\-]\d+)*(?:\s*(?:см|мм))?\s*$/iu', '', $text);
+
+    // 5. Нормалізуємо пробіли
     $text = preg_replace('/\s+/', ' ', $text);
     $text = trim($text, " \t\n\r\0\x0B-–—");
 
@@ -283,41 +272,77 @@ function keramika_build_clean_product_title(array $row) {
     $brand      = trim((string) ($row['Brand'] ?? ''));
     $collection = trim((string) ($row['Collections'] ?? ''));
 
-    // 1. Що це взагалі
-    if (mb_stripos($category, 'плитк') !== false) {
-        $subject = (mb_stripos($material, 'керамограніт') !== false)
-            ? 'Плитка керамогранітна'
-            : 'Плитка';
-    } else {
-        $subject = keramika_extract_product_subject($row['Name'] ?? '', $brand, $collection);
-        if ($subject === '') {
-            $subject = $category !== '' ? $category : 'Товар';
-        }
-    }
-
-    $parts = [$subject];
-
-    // 2. Фірма (Бренд)
-    if ($brand !== '' && mb_stripos($subject, $brand) === false) {
-        $parts[] = $brand;
-    }
-
-    // 3. Розмір
     $w = trim((string) ($row['Width'] ?? ''));
     $l = trim((string) ($row['Length'] ?? ''));
     $h = trim((string) ($row['Height'] ?? ''));
-
-    $dims = array_values(array_filter([$w, $l, $h], function ($v) {
+    $dims_str = implode('x', array_values(array_filter([$w, $l, $h], function ($v) {
         return $v !== '' && $v !== '0';
-    }));
+    })));
 
-    if (!empty($dims)) {
-        $parts[] = implode('x', $dims);
+    // 1. Для плитки формуємо чисту назву як у каталозі плитки
+    if (mb_stripos($category, 'плитк') !== false) {
+        $parts = [];
+        $parts[] = (mb_stripos($material, 'керамограніт') !== false)
+            ? 'Плитка керамогранітна'
+            : 'Плитка';
+
+        $clean_col = keramika_extract_product_subject($collection, $brand, '');
+        if ($clean_col !== '') {
+            $parts[] = $clean_col;
+        }
+
+        $colors = trim((string) ($row['Colors'] ?? ''));
+        if ($colors !== '') {
+            $first_color = trim(explode(',', $colors)[0]);
+            if ($first_color !== '') {
+                $parts[] = mb_convert_case($first_color, MB_CASE_TITLE, 'UTF-8');
+            }
+        }
+
+        $surface = trim((string) ($row['Surfaces'] ?? ''));
+        if ($surface !== '') {
+            $surface_map = [
+                'полірована' => 'POL',
+                'матова'     => 'MATT',
+                'лаппована'  => 'LAP',
+                'сатинова'   => 'SAT',
+                'структурна' => 'STR',
+            ];
+            $s_low = mb_strtolower($surface);
+            $parts[] = $surface_map[$s_low] ?? mb_strtoupper($surface, 'UTF-8');
+        }
+
+        if ($dims_str !== '') {
+            $parts[] = $dims_str;
+        }
+
+        if ($brand !== '') {
+            $parts[] = $brand;
+        }
+
+        $title = trim(preg_replace('/\s+/', ' ', implode(' ', $parts)));
+        if ($title !== '') {
+            return $title;
+        }
     }
 
-    $title = trim(preg_replace('/\s+/', ' ', implode(' ', $parts)));
+    // 2. Для решти товарів беремо чисту назву без номерів/кодів на початку
+    $title = keramika_extract_product_subject($row['Name'] ?? '', $brand, $collection);
+    if ($title === '') {
+        $title = $category !== '' ? $category : 'Товар';
+    }
 
-    return $title !== '' ? $title : 'Товар';
+    // Додаємо розміри в кінці, якщо вони вказані й ще не присутні в назві
+    if ($dims_str !== '' && mb_stripos($title, $dims_str) === false) {
+        $title .= ' ' . $dims_str;
+    }
+
+    // Додаємо назву фірми/бренду, якщо вона ще не вказана в назві
+    if ($brand !== '' && mb_stripos($title, $brand) === false) {
+        $title .= ' ' . $brand;
+    }
+
+    return trim(preg_replace('/\s+/', ' ', $title));
 }
 
 function keramika_upsert_single_product(array $row, $download_images = false) {
@@ -450,7 +475,20 @@ function keramika_upsert_single_product(array $row, $download_images = false) {
 function keramika_sort_product_image_urls(array $urls) {
     $is_drawing = function ($url) {
         $path = strtolower((string) parse_url($url, PHP_URL_PATH));
-        return (bool) preg_match('/(?:scheme|shema|draw|drawing|tech|plan|size|dim|dimension|sketch|blueprint|cad|diagram|chertezh|instr|manual|_s\.|_d\.|_t\.)/i', $path);
+        $patterns = [
+            'scheme', 'shema', 'draw', 'drawing', 'tech', 'plan', 'size', 'dim',
+            'dimension', 'sketch', 'blueprint', 'cad', 'diagram', 'chertezh',
+            'instr', 'manual', 'montazh', 'схема', 'креслен', 'чертеж', 'размер',
+            'розмір', 'габарит', 'монтаж', '_s.', '_d.', '_t.'
+        ];
+
+        foreach ($patterns as $pattern) {
+            if (strpos($path, $pattern) !== false) {
+                return true;
+            }
+        }
+
+        return false;
     };
 
     $main_photos = [];

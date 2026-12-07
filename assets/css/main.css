@@ -1139,3 +1139,122 @@ ul.products li.product span.onsale,
     line-height: 1;
     font-weight: 700;
 }
+.woocommerce div.product div.images .keramika-gallery-nav-btn {
+    position: absolute !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    z-index: 15 !important;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid #e5e7eb;
+    background-color: rgba(255, 255, 255, 0.94);
+    color: #1f2937;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.woocommerce div.product div.images .keramika-gallery-nav-btn:hover {
+    background-color: #f97316;
+    border-color: #f97316;
+    color: #ffffff;
+    transform: translateY(-50%) !important;
+}
+
+.woocommerce div.product div.images .keramika-gallery-prev {
+    left: 14px !important;
+    right: auto !important;
+}
+
+.woocommerce div.product div.images .keramika-gallery-next {
+    right: 14px !important;
+    left: auto !important;
+}
+
+@media (max-width: 575.98px) {
+    .woocommerce div.product div.images .keramika-gallery-nav-btn {
+        width: 34px;
+        height: 34px;
+    }
+
+    .woocommerce div.product div.images .keramika-gallery-prev {
+        left: 8px !important;
+    }
+
+    .woocommerce div.product div.images .keramika-gallery-next {
+        right: 8px !important;
+    }
+}
+.woocommerce div.product div.images {
+    position: relative;
+}
+
+.woocommerce div.product div.images .keramika-gallery-nav-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 20;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid #e5e7eb;
+    background-color: rgba(255, 255, 255, 0.94);
+    color: #1f2937;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.woocommerce div.product div.images .keramika-gallery-nav-btn:hover {
+    background-color: #f97316;
+    border-color: #f97316;
+    color: #ffffff;
+}
+
+.woocommerce div.product div.images .keramika-gallery-prev {
+    left: 14px;
+}
+
+.woocommerce div.product div.images .keramika-gallery-next {
+    right: 14px;
+}
+
+@media (max-width: 575.98px) {
+    .woocommerce div.product div.images .keramika-gallery-nav-btn {
+        width: 34px;
+        height: 34px;
+    }
+
+    .woocommerce div.product div.images .keramika-gallery-prev {
+        left: 8px;
+    }
+
+    .woocommerce div.product div.images .keramika-gallery-next {
+        right: 8px;
+    }
+}
+.woocommerce div.product div.images .keramika-gallery-nav-btn {
+    position: absolute !important;
+    top: 38% !important;
+    transform: translateY(-50%) !important;
+    z-index: 20 !important;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid #e5e7eb;
+    background-color: rgba(255, 255, 255, 0.94);
+    color: #1f2937;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
