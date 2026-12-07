@@ -781,3 +781,29 @@ add_filter('loop_shop_per_page', 'keramika_products_per_page', 20);
 function keramika_products_per_page($cols) {
     return 16;
 }
+add_filter('woocommerce_product_get_image_id', 'keramika_prefer_non_drawing_thumbnail', 20, 2);
+function keramika_prefer_non_drawing_thumbnail($image_id, $product) {
+    if (is_admin() || !$product || !$image_id) {
+        return $image_id;
+    }
+
+    $gallery_ids = $product->get_gallery_image_ids();
+    if (empty($gallery_ids)) {
+        return $image_id;
+    }
+
+    $is_drawing = function ($att_id) {
+        $file = strtolower((string) get_post_meta($att_id, '_wp_attached_file', true));
+        return (bool) preg_match('/(?:scheme|shema|draw|drawing|tech|plan|size|dim|dimension|sketch|blueprint|cad|diagram|chertezh|_s\.|_d\.|_t\.)/i', $file);
+    };
+
+    if ($is_drawing($image_id)) {
+        foreach ($gallery_ids as $gid) {
+            if (!$is_drawing($gid)) {
+                return $gid;
+            }
+        }
+    }
+
+    return $image_id;
+}
