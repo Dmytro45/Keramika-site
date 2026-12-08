@@ -1263,4 +1263,5 @@ function keramika_single_product_custom_styles() {
         }
     </style>
     <?php
+    
 }

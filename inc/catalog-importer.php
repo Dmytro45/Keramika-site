@@ -109,24 +109,23 @@ function keramika_load_extra_xml_meta($dir) {
 }
 
 function keramika_load_base_products($dir) {
-    $path = $dir . 'products (1).xml';
-    if (!file_exists($path)) {
-        return new WP_Error('missing_base_xml', 'Не знайдено файл products (1).xml у папці catalog-import.');
-    }
+    $base_path  = $dir . 'products (1).xml';
+    $extra_path = $dir . 'catalog_default_r2_gall.xml';
 
-    $xml = @simplexml_load_file($path);
-    if (!$xml || !isset($xml->product)) {
-        return new WP_Error('invalid_base_xml', 'Помилка читання products (1).xml.');
+    $has_base  = file_exists($base_path);
+    $has_extra = file_exists($extra_path);
+
+    if (!$has_base && !$has_extra) {
+        return new WP_Error('missing_xml', 'Не знайдено жодного XML-файлу (products (1).xml або catalog_default_r2_gall.xml) у папці catalog-import.');
     }
 
     $rrc_overrides = keramika_load_rrc_overrides($dir);
     $extra_meta    = keramika_load_extra_xml_meta($dir);
-    $products      = [];
 
-    foreach ($xml->product as $item) {
+    $map_xml_item = function ($item) use ($rrc_overrides, $extra_meta) {
         $code = trim((string) $item->Code);
         if ($code === '') {
-            continue;
+            return null;
         }
 
         $rrc_price = trim((string) $item->RrcPrice);
@@ -134,10 +133,17 @@ function keramika_load_base_products($dir) {
             $rrc_price = $rrc_overrides[$code];
         }
 
-        $action = isset($extra_meta[$code]['Action']) ? $extra_meta[$code]['Action'] : '';
-        $sale   = isset($extra_meta[$code]['Sale']) ? $extra_meta[$code]['Sale'] : '';
+        $action = trim((string) $item->Action);
+        if ($action === '' && isset($extra_meta[$code]['Action'])) {
+            $action = $extra_meta[$code]['Action'];
+        }
 
-        $products[] = [
+        $sale = trim((string) $item->Sale);
+        if ($sale === '' && isset($extra_meta[$code]['Sale'])) {
+            $sale = $extra_meta[$code]['Sale'];
+        }
+
+        return [
             'Code'              => $code,
             'Name'              => trim((string) $item->Name),
             'Articul'           => trim((string) $item->Articul),
@@ -171,9 +177,146 @@ function keramika_load_base_products($dir) {
             'Action'            => $action,
             'Sale'              => $sale,
         ];
+    };
+
+    $products_by_code = [];
+
+    // 1. Спочатку завантажуємо товари з products (1).xml (якщо є)
+    if ($has_base) {
+        $xml = @simplexml_load_file($base_path);
+        if (!$xml || !isset($xml->product)) {
+            return new WP_Error('invalid_base_xml', 'Помилка читання products (1).xml.');
+        }
+        foreach ($xml->product as $item) {
+            $row = $map_xml_item($item);
+            if ($row) {
+                $products_by_code[$row['Code']] = $row;
+            }
+        }
     }
 
-    return $products;
+    // 2. Додаємо товари з catalog_default_r2_gall.xml або доповнюємо існуючі
+    if ($has_extra) {
+        $extra_xml = @simplexml_load_file($extra_path);
+        if ($extra_xml && isset($extra_xml->product)) {
+            foreach ($extra_xml->product as $item) {
+                $row = $map_xml_item($item);
+                if (!$row) {
+                    continue;
+                }
+                $code = $row['Code'];
+                if (!isset($products_by_code[$code])) {
+                    $products_by_code[$code] = $row;
+                } else {
+                    foreach ($row as $key => $val) {
+                        if ($val !== '' && (!isset($products_by_code[$code][$key]) || $products_by_code[$code][$key] === '')) {
+                            $products_by_code[$code][$key] = $val;
+                        }
+                    }
+                    // Якщо в catalog_default_r2_gall.xml задано Category/Group — оновлюємо їх
+                    if ($row['Category'] !== '') {
+                        $products_by_code[$code]['Category'] = $row['Category'];
+                    }
+                    if ($row['Group'] !== '') {
+                        $products_by_code[$code]['Group'] = $row['Group'];
+                    }
+                }
+            }
+        }
+    }
+
+    return array_values($products_by_code);
+}
+
+function keramika_resolve_product_categories(array $row) {
+    $cat_ids       = [];
+    $parent_cat_id = 0;
+
+    $group_raw = trim((string) ($row['Group'] ?? ''));
+    $cat_raw   = trim((string) ($row['Category'] ?? ''));
+
+    $name_low = mb_strtolower(trim((string) ($row['Name'] ?? '')), 'UTF-8');
+    $mat_low  = mb_strtolower(trim((string) ($row['Material'] ?? '')), 'UTF-8');
+
+    // Якщо і Group, і Category порожні — визначаємо за назвою/матеріалом
+    if ($group_raw === '' && $cat_raw === '') {
+        if (
+            mb_strpos($name_low, 'тумб') !== false ||
+            mb_strpos($name_low, 'ящик') !== false ||
+            mb_strpos($name_low, 'шаф') !== false ||
+            mb_strpos($name_low, 'дзеркал') !== false ||
+            mb_strpos($mat_low, 'мдф') !== false ||
+            mb_strpos($mat_low, 'дсп') !== false
+        ) {
+            $group_raw = 'Меблі та світло';
+            $cat_raw   = 'Меблі для ванної';
+        } elseif (
+            mb_strpos($name_low, 'змішувач') !== false ||
+            mb_strpos($name_low, 'сифон') !== false ||
+            mb_strpos($name_low, 'клапан') !== false ||
+            mb_strpos($name_low, 'душ') !== false ||
+            mb_strpos($name_low, 'раковин') !== false ||
+            mb_strpos($name_low, 'унітаз') !== false
+        ) {
+            $group_raw = 'Сантехніка';
+        } elseif (
+            mb_strpos($name_low, 'плитк') !== false ||
+            mb_strpos($name_low, 'керамограніт') !== false ||
+            mb_strpos($mat_low, 'керамограніт') !== false
+        ) {
+            $group_raw = 'Плитка';
+        }
+    }
+
+    if ($group_raw !== '') {
+        $g_term = get_term_by('name', $group_raw, 'product_cat');
+        if (!$g_term || is_wp_error($g_term)) {
+            $created_g = wp_insert_term($group_raw, 'product_cat');
+            if (!is_wp_error($created_g) && isset($created_g['term_id'])) {
+                $parent_cat_id = (int) $created_g['term_id'];
+            }
+        } else {
+            $parent_cat_id = (int) $g_term->term_id;
+        }
+
+        if ($parent_cat_id > 0) {
+            $cat_ids[] = $parent_cat_id;
+        }
+    }
+
+    if ($cat_raw !== '') {
+        $terms_by_name = get_terms([
+            'taxonomy'   => 'product_cat',
+            'name'       => $cat_raw,
+            'hide_empty' => false,
+        ]);
+
+        $matched_cat_id = 0;
+        if (!is_wp_error($terms_by_name) && !empty($terms_by_name)) {
+            foreach ($terms_by_name as $t) {
+                if ((int) $t->parent === $parent_cat_id) {
+                    $matched_cat_id = (int) $t->term_id;
+                    break;
+                }
+            }
+            if ($matched_cat_id === 0) {
+                $matched_cat_id = (int) $terms_by_name[0]->term_id;
+            }
+        }
+
+        if ($matched_cat_id === 0) {
+            $created_c = wp_insert_term($cat_raw, 'product_cat', ['parent' => $parent_cat_id]);
+            if (!is_wp_error($created_c) && isset($created_c['term_id'])) {
+                $matched_cat_id = (int) $created_c['term_id'];
+            }
+        }
+
+        if ($matched_cat_id > 0) {
+            $cat_ids[] = $matched_cat_id;
+        }
+    }
+
+    return array_values(array_unique(array_filter(array_map('intval', $cat_ids))));
 }
 
 function keramika_set_product_attribute_term($product_id, $taxonomy, $label, $value_string) {
@@ -422,29 +565,12 @@ function keramika_upsert_single_product(array $row, $download_images = false) {
 
     $product_id = $product->save();
 
-    $cat_ids = [];
-    if ($row['Group'] !== '') {
-        $g_term = term_exists($row['Group'], 'product_cat');
-        if (!$g_term) {
-            $g_term = wp_insert_term($row['Group'], 'product_cat');
+    $product_id = $product->save();
+
+        $cat_ids = keramika_resolve_product_categories($row);
+        if (!empty($cat_ids)) {
+            wp_set_object_terms($product_id, $cat_ids, 'product_cat', false);
         }
-        if (!is_wp_error($g_term) && isset($g_term['term_id'])) {
-            $cat_ids[] = (int) $g_term['term_id'];
-        }
-    }
-    if ($row['Category'] !== '') {
-        $parent_id = !empty($cat_ids) ? $cat_ids[0] : 0;
-        $c_term    = term_exists($row['Category'], 'product_cat', $parent_id);
-        if (!$c_term) {
-            $c_term = wp_insert_term($row['Category'], 'product_cat', ['parent' => $parent_id]);
-        }
-        if (!is_wp_error($c_term) && isset($c_term['term_id'])) {
-            $cat_ids[] = (int) $c_term['term_id'];
-        }
-    }
-    if (!empty($cat_ids)) {
-        wp_set_object_terms($product_id, array_unique($cat_ids), 'product_cat', false);
-    }
 
     keramika_set_product_attribute_term($product_id, 'pa_brand', 'Бренд', $row['Brand']);
     keramika_set_product_attribute_term($product_id, 'pa_collection', 'Колекція', $row['Collections']);
