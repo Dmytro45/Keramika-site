@@ -137,53 +137,183 @@ if (!empty($side_cats) && !is_wp_error($side_cats)) {
         </div>
     </div>
 
-    <div id="left-catalog-flyout" class="left-catalog-flyout shadow-lg rounded-4 border bg-white overflow-hidden" hidden>
+    <div id="left-catalog-flyout" class="left-catalog-flyout shadow-lg rounded-4 border bg-white" hidden>
         <?php if (!empty($clean_side_cats)) : ?>
             <div class="catalog-leo-layout">
-                <div class="catalog-leo-content p-3 p-md-4">
+                <div class="catalog-leo-content">
                     <?php foreach ($clean_side_cats as $idx => $cat) :
                         $children = get_terms([
                             'taxonomy'   => 'product_cat',
                             'hide_empty' => false,
                             'parent'     => $cat->term_id,
                         ]);
+
+                        $children_with_lvl3 = [];
+                        if (!empty($children) && !is_wp_error($children)) {
+                            foreach ($children as $sub) {
+                                $grandchildren = get_terms([
+                                    'taxonomy'   => 'product_cat',
+                                    'hide_empty' => false,
+                                    'parent'     => $sub->term_id,
+                                ]);
+                                $has_grandchildren = (!empty($grandchildren) && !is_wp_error($grandchildren));
+                                $children_with_lvl3[] = [
+                                    'term'              => $sub,
+                                    'has_grandchildren' => $has_grandchildren,
+                                    'grandchildren'     => $has_grandchildren ? $grandchildren : [],
+                                ];
+                            }
+                        }
+
+                        $first_with_lvl3_index = null;
+                        foreach ($children_with_lvl3 as $i => $item_data) {
+                            if ($item_data['has_grandchildren']) {
+                                $first_with_lvl3_index = $i;
+                                break;
+                            }
+                        }
                         ?>
                         <div id="side-pane-<?php echo (int) $cat->term_id; ?>"
-                             class="side-catalog-pane <?php echo $idx === 0 ? 'is-active' : ''; ?>"
-                             <?php echo $idx === 0 ? '' : 'hidden'; ?>>
-                            <div class="d-flex flex-wrap justify-content-between align-items-center pb-3 mb-3 border-bottom gap-2">
+                            class="side-catalog-pane <?php echo $idx === 0 ? 'is-active' : ''; ?>"
+                            <?php echo $idx === 0 ? '' : 'hidden'; ?>>
+
+                            <div class="catalog-pane-header d-flex flex-wrap justify-content-between align-items-center px-4 py-3 border-bottom gap-2">
                                 <div>
                                     <h2 class="h5 fw-bold mb-0"><?php echo esc_html($cat->name); ?></h2>
                                     <span class="small text-muted">Оберіть підкатегорію або перейдіть до всіх товарів розділу</span>
                                 </div>
                                 <a href="<?php echo esc_url(get_term_link($cat)); ?>" class="btn btn-outline-brand btn-sm rounded-3 px-3">
-                                    Усі товари →
+                                    Усі товари розділу →
                                 </a>
                             </div>
 
-                            <?php if (!empty($children) && !is_wp_error($children)) : ?>
-                                <div class="catalog-leo-subgrid">
-                                    <?php foreach ($children as $sub) :
-                                        $thumb_id  = get_term_meta($sub->term_id, 'thumbnail_id', true);
-                                        $thumb_url = $thumb_id ? wp_get_attachment_image_url($thumb_id, 'medium') : '';
+                        <?php if (!empty($children_with_lvl3)) : ?>
+                            <?php if ($first_with_lvl3_index === null) : ?>
+                                <!-- Варіант, коли підкатегорій 3-го рівня немає: сітка візуальних карток з фото -->
+                                <div class="catalog-no-lvl3-grid p-3 p-md-4">
+                                    <?php foreach ($children_with_lvl3 as $item_data) :
+                                        $sub           = $item_data['term'];
+                                        $sub_thumb_id  = get_term_meta($sub->term_id, 'thumbnail_id', true);
+                                        $sub_thumb_url = $sub_thumb_id ? wp_get_attachment_image_url($sub_thumb_id, 'medium') : '';
                                         ?>
-                                        <a href="<?php echo esc_url(get_term_link($sub)); ?>" class="catalog-leo-subcard rounded-3 border p-3 text-decoration-none d-flex flex-column justify-content-between">
-                                            <?php if ($thumb_url) : ?>
-                                                <img src="<?php echo esc_url($thumb_url); ?>" alt="<?php echo esc_attr($sub->name); ?>" class="catalog-leo-subimg mb-2 rounded-3">
-                                            <?php endif; ?>
-                                            <div class="fw-semibold catalog-leo-subtitle"><?php echo esc_html($sub->name); ?></div>
-                                            <div class="small text-muted mt-1">Товарів: <?php echo (int) $sub->count; ?></div>
+                                        <a href="<?php echo esc_url(get_term_link($sub)); ?>"
+                                        class="catalog-leaf-card rounded-4 border p-3 text-decoration-none d-flex flex-column justify-content-between">
+                                            <div class="catalog-leaf-card-media rounded-3 overflow-hidden mb-3">
+                                                <?php if ($sub_thumb_url) : ?>
+                                                    <img src="<?php echo esc_url($sub_thumb_url); ?>"
+                                                        alt="<?php echo esc_attr($sub->name); ?>"
+                                                        class="catalog-leaf-card-img">
+                                                <?php else : ?>
+                                                    <div class="catalog-leaf-card-placeholder d-flex align-items-center justify-content-center">
+                                                        <span><?php echo esc_html(mb_substr($sub->name, 0, 1)); ?></span>
+                                                    </div>
+                                                <?php endif; ?>
+                                            </div>
+
+                                            <div>
+                                                <div class="catalog-leaf-card-title fw-bold">
+                                                    <?php echo esc_html($sub->name); ?>
+                                                </div>
+                                                <div class="catalog-leaf-card-meta mt-1">
+                                                    <span>Товарів: <strong><?php echo (int) $sub->count; ?></strong></span>
+                                                    <span class="catalog-leaf-card-arrow">→</span>
+                                                </div>
+                                            </div>
                                         </a>
                                     <?php endforeach; ?>
                                 </div>
                             <?php else : ?>
-                                <div class="p-4 rounded-4 border bg-light text-center">
-                                    <p class="text-muted small mb-3">Підкатегорій поки немає — перейдіть одразу до товарів розділу.</p>
-                                    <a href="<?php echo esc_url(get_term_link($cat)); ?>" class="btn btn-brand btn-sm rounded-3 px-4">
-                                        Відкрити «<?php echo esc_html($cat->name); ?>»
-                                    </a>
+                                <!-- Звичний двоколонковий режим, коли є підкатегорії 3-го рівня -->
+                                <div class="catalog-split-body">
+                                    <div class="catalog-lvl2-sidebar border-end">
+                                        <ul class="list-unstyled mb-0 vstack gap-1 p-2">
+                                            <?php foreach ($children_with_lvl3 as $c_idx => $item_data) :
+                                                $sub               = $item_data['term'];
+                                                $has_grandchildren = $item_data['has_grandchildren'];
+                                                $sub_thumb_id      = get_term_meta($sub->term_id, 'thumbnail_id', true);
+                                                $sub_thumb_url     = $sub_thumb_id ? wp_get_attachment_image_url($sub_thumb_id, 'thumbnail') : '';
+                                                $lvl3_pane_id      = 'lvl3-view-' . (int) $cat->term_id . '-' . (int) $sub->term_id;
+                                                $is_first_active   = ($c_idx === $first_with_lvl3_index);
+                                                ?>
+                                                <li>
+                                                    <a href="<?php echo esc_url(get_term_link($sub)); ?>"
+                                                    class="catalog-lvl2-item d-flex align-items-center justify-content-between gap-2 px-3 py-2 rounded-3 text-decoration-none <?php echo $has_grandchildren ? 'has-lvl3' : 'no-lvl3'; ?> <?php echo $is_first_active ? 'is-active' : ''; ?>"
+                                                    <?php if ($has_grandchildren) : ?>
+                                                        data-lvl3-pane="<?php echo esc_attr($lvl3_pane_id); ?>"
+                                                    <?php endif; ?>>
+                                                        <div class="d-flex align-items-center gap-2 catalog-lvl2-label-wrap">
+                                                            <?php if ($sub_thumb_url) : ?>
+                                                                <img src="<?php echo esc_url($sub_thumb_url); ?>" alt="<?php echo esc_attr($sub->name); ?>" class="catalog-lvl2-thumb rounded-2 flex-shrink-0">
+                                                            <?php else : ?>
+                                                                <span class="catalog-lvl2-dot flex-shrink-0"></span>
+                                                            <?php endif; ?>
+                                                            <span class="fw-semibold catalog-lvl2-title"><?php echo esc_html($sub->name); ?></span>
+                                                        </div>
+
+                                                        <span class="small text-muted flex-shrink-0"><?php echo (int) $sub->count; ?></span>
+                                                    </a>
+                                                </li>
+                                            <?php endforeach; ?>
+                                        </ul>
+                                    </div>
+
+                                    <div class="catalog-lvl3-stage p-3 p-md-4">
+                                        <?php foreach ($children_with_lvl3 as $c_idx => $item_data) :
+                                            if (!$item_data['has_grandchildren']) {
+                                                continue;
+                                            }
+                                            $sub           = $item_data['term'];
+                                            $grandchildren = $item_data['grandchildren'];
+                                            $lvl3_pane_id  = 'lvl3-view-' . (int) $cat->term_id . '-' . (int) $sub->term_id;
+                                            $is_first_pane = ($c_idx === $first_with_lvl3_index);
+                                            ?>
+                                            <div id="<?php echo esc_attr($lvl3_pane_id); ?>"
+                                                class="catalog-lvl3-pane <?php echo $is_first_pane ? 'is-active' : ''; ?>"
+                                                <?php echo $is_first_pane ? '' : 'hidden'; ?>>
+
+                                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                                    <div class="fw-bold text-dark"><?php echo esc_html($sub->name); ?></div>
+                                                    <a href="<?php echo esc_url(get_term_link($sub)); ?>" class="small fw-semibold text-decoration-none" style="color: var(--brand-orange);">
+                                                        Усі товари «<?php echo esc_html($sub->name); ?>» (<?php echo (int) $sub->count; ?>) →
+                                                    </a>
+                                                </div>
+
+                                                <div class="catalog-lvl3-cards-grid">
+                                                    <?php foreach ($grandchildren as $gchild) :
+                                                        $g_thumb_id  = get_term_meta($gchild->term_id, 'thumbnail_id', true);
+                                                        $g_thumb_url = $g_thumb_id ? wp_get_attachment_image_url($g_thumb_id, 'medium') : '';
+                                                        ?>
+                                                        <a href="<?php echo esc_url(get_term_link($gchild)); ?>"
+                                                        class="catalog-visual-card rounded-3 border p-2 text-decoration-none d-flex flex-column justify-content-between">
+                                                            <div class="catalog-visual-card-media rounded-2 overflow-hidden mb-2">
+                                                                <?php if ($g_thumb_url) : ?>
+                                                                    <img src="<?php echo esc_url($g_thumb_url); ?>" alt="<?php echo esc_attr($gchild->name); ?>" class="catalog-visual-card-img">
+                                                                <?php else : ?>
+                                                                    <div class="catalog-visual-card-placeholder d-flex align-items-center justify-content-center">
+                                                                        <span><?php echo esc_html(mb_substr($gchild->name, 0, 1)); ?></span>
+                                                                    </div>
+                                                                <?php endif; ?>
+                                                            </div>
+                                                            <div>
+                                                                <div class="fw-semibold catalog-visual-card-title"><?php echo esc_html($gchild->name); ?></div>
+                                                                <div class="small text-muted" style="font-size: 0.78rem;">Товарів: <?php echo (int) $gchild->count; ?></div>
+                                                            </div>
+                                                        </a>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </div>
                                 </div>
                             <?php endif; ?>
+                        <?php else : ?>
+                            <div class="p-4 m-4 rounded-4 border bg-light text-center">
+                                <p class="text-muted small mb-3">Підкатегорій поки немає — перейдіть одразу до товарів розділу.</p>
+                                <a href="<?php echo esc_url(get_term_link($cat)); ?>" class="btn btn-brand btn-sm rounded-3 px-4">
+                                    Відкрити «<?php echo esc_html($cat->name); ?>»
+                                </a>
+                            </div>
+                        <?php endif; ?>
                         </div>
                     <?php endforeach; ?>
                 </div>

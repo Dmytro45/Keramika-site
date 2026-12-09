@@ -488,6 +488,7 @@ function keramika_card_interactions_script() {
             }
 
             function openSubcatsFlyout(targetId) {
+                closeAllLvl3();
                 clearTimeout(hoverCloseTimer);
                 if (targetId) {
                     sidePanes.forEach(function (pane) {
@@ -516,6 +517,7 @@ function keramika_card_interactions_script() {
             }
 
             function scheduleCloseSideCatalog() {
+                closeAllLvl3();
                 clearTimeout(hoverCloseTimer);
                 hoverCloseTimer = setTimeout(function () {
                     sideCatsDropdown.classList.remove('is-open');
@@ -575,6 +577,83 @@ function keramika_card_interactions_script() {
                         closeSubcatsFlyout();
                     }
                 }, 140);
+            });
+            // ... тут твій існуючий код для sideCatalogWrap, sideCatalogTrigger, sideParents ...
+
+            let lvl3CloseTimer = null;
+            const lvl3Wraps  = sideCatalogFlyout.querySelectorAll('.catalog-leo-subcard-wrap.has-children');
+            const lvl3Panes  = sideCatalogFlyout.querySelectorAll('.catalog-lvl3-popover');
+
+            function closeAllLvl3() {
+                clearTimeout(lvl3CloseTimer);
+                lvl3Wraps.forEach(function (wrap) {
+                    wrap.classList.remove('is-lvl3-open');
+                });
+                lvl3Panes.forEach(function (pane) {
+                    pane.classList.remove('is-open');
+                    pane.hidden = true;
+                });
+            }
+
+            function openLvl3ForWrap(wrap) {
+                if (!wrap) return;
+                const targetId = wrap.getAttribute('data-lvl3-target');
+                if (!targetId) return;
+
+                const popover = document.getElementById(targetId);
+                if (!popover) return;
+
+                clearTimeout(lvl3CloseTimer);
+
+                lvl3Wraps.forEach(function (otherWrap) {
+                    if (otherWrap !== wrap) {
+                        otherWrap.classList.remove('is-lvl3-open');
+                    }
+                });
+
+                lvl3Panes.forEach(function (otherPane) {
+                    if (otherPane.id !== targetId) {
+                        otherPane.classList.remove('is-open');
+                        otherPane.hidden = true;
+                    }
+                });
+
+                wrap.classList.add('is-lvl3-open');
+                popover.hidden = false;
+                requestAnimationFrame(function () {
+                    popover.classList.add('is-open');
+                });
+            }
+
+            let lvl2SwitchTimer = null;
+            const lvl2Items = sideCatalogFlyout.querySelectorAll('.catalog-lvl2-item[data-lvl3-pane]');
+
+            lvl2Items.forEach(function (lvl2Btn) {
+                lvl2Btn.addEventListener('mouseenter', function () {
+                    const targetPaneId = lvl2Btn.getAttribute('data-lvl3-pane');
+                    if (!targetPaneId) return;
+
+                    clearTimeout(lvl2SwitchTimer);
+                    lvl2SwitchTimer = setTimeout(function () {
+                        const parentPane = lvl2Btn.closest('.side-catalog-pane');
+                        if (!parentPane) return;
+
+                        parentPane.querySelectorAll('.catalog-lvl2-item').forEach(function (el) {
+                            el.classList.remove('is-active');
+                        });
+                        lvl2Btn.classList.add('is-active');
+
+                        parentPane.querySelectorAll('.catalog-lvl3-pane').forEach(function (pane) {
+                            if (pane.id === targetPaneId) {
+                                pane.hidden = false;
+                                pane.classList.add('is-active');
+                            } else {
+                                pane.hidden = true;
+                                pane.classList.remove('is-active');
+                            }
+                        });
+                    }, 60);
+                });
             });
         }
 

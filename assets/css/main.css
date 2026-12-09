@@ -393,54 +393,7 @@ body.drawer-open {
     color: var(--brand-orange) !important;
     font-weight: 700;
 }
-/* === ТИМЧАСОВИЙ СУХИЙ ТЕКСТОВИЙ ВИГЛЯД МЕНЮ КАТАЛОГУ === */
-.left-catalog-cats-dropdown,
-.left-catalog-flyout,
-.catalog-leo-content {
-    border-radius: 6px !important;
-    box-shadow: none !important;
-}
 
-.catalog-leo-subgrid {
-    display: flex !important;
-    flex-wrap: wrap !important;
-    gap: 6px 18px !important;
-    grid-template-columns: none !important;
-    padding: 8px 4px !important;
-}
-
-.catalog-leo-subcard {
-    display: inline-flex !important;
-    align-items: baseline !important;
-    gap: 6px !important;
-    width: auto !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    background: transparent !important;
-    border: none !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
-    transform: none !important;
-}
-
-.catalog-leo-subcard:hover {
-    transform: none !important;
-    border-color: transparent !important;
-    box-shadow: none !important;
-}
-
-.catalog-leo-subimg {
-    display: none !important;
-}
-
-.catalog-leo-subtitle {
-    display: inline !important;
-    font-size: 0.9rem !important;
-    font-weight: 400 !important;
-    line-height: 1.4 !important;
-    text-decoration: underline !important;
-    text-underline-offset: 2px;
-}
 .woocommerce .woocommerce-breadcrumb {
     font-size: 0.875rem;
     color: #6b7280;
@@ -1304,4 +1257,431 @@ ul.products li.product span.onsale,
     cursor: pointer;
     box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
     transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.catalog-lvl3-popover {
+    position: absolute;
+    top: 0;
+    left: calc(100% - 6px);
+    min-width: 300px;
+    width: max-content;
+    max-width: min(420px, calc(100vw - 640px));
+    z-index: 1080;
+    opacity: 0;
+    transform: translateX(-6px);
+    transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.catalog-lvl3-popover.is-open {
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.catalog-lvl3-link {
+    color: var(--brand-dark);
+    gap: 12px;
+}
+
+.catalog-lvl3-link > span:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+    word-break: break-word;
+}
+
+.catalog-lvl3-link > span:last-child {
+    flex-shrink: 0;
+}
+
+.catalog-lvl3-link:hover {
+    background-color: var(--brand-orange-light);
+    color: var(--brand-orange-hover);
+}
+/* Прибираємо старий тимчасовий "сухий" блок (зверху над .woocommerce .woocommerce-breadcrumb) — він більше не потрібен */
+
+/* Позиціонування випадаючого вікна каталогу та 3-го рівня без обрізання */
+.left-catalog-flyout {
+    overflow: visible !important;
+}
+
+.catalog-leo-content {
+    overflow-y: auto;
+    overflow-x: visible;
+}
+
+/* Прибираємо дублікати .keramika-gallery-nav-btn і залишаємо один чистий опис */
+.woocommerce div.product div.images .keramika-gallery-nav-btn {
+    position: absolute !important;
+    top: 42% !important;
+    transform: translateY(-50%) !important;
+    z-index: 20 !important;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid var(--brand-border);
+    background-color: rgba(255, 255, 255, 0.94);
+    color: var(--brand-dark);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.woocommerce div.product div.images .keramika-gallery-nav-btn:hover {
+    background-color: var(--brand-orange);
+    border-color: var(--brand-orange);
+    color: #ffffff;
+}
+
+.woocommerce div.product div.images .keramika-gallery-prev {
+    left: 14px !important;
+    right: auto !important;
+}
+
+.woocommerce div.product div.images .keramika-gallery-next {
+    right: 14px !important;
+    left: auto !important;
+}
+
+@media (max-width: 575.98px) {
+    .woocommerce div.product div.images .keramika-gallery-nav-btn {
+        width: 34px;
+        height: 34px;
+    }
+
+    .woocommerce div.product div.images .keramika-gallery-prev {
+        left: 8px !important;
+    }
+
+    .woocommerce div.product div.images .keramika-gallery-next {
+        right: 8px !important;
+    }
+}
+/* ==========================================================================
+   Візуальний 3-рівневий каталог з фото-картками
+   ========================================================================== */
+.left-catalog-flyout {
+    position: fixed;
+    left: 286px;
+    top: 150px;
+    width: min(1020px, calc(100vw - 306px));
+    max-height: calc(100vh - 175px);
+    z-index: 1060;
+    overflow: hidden;
+    opacity: 0;
+    transform: translateX(-8px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.left-catalog-flyout.is-open {
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.catalog-leo-layout,
+.catalog-leo-content,
+.side-catalog-pane {
+    height: 100%;
+    max-height: calc(100vh - 175px);
+}
+
+.side-catalog-pane {
+    display: flex;
+    flex-direction: column;
+}
+
+.side-catalog-pane[hidden] {
+    display: none !important;
+}
+
+.catalog-pane-header {
+    background-color: #ffffff;
+    flex-shrink: 0;
+}
+
+.catalog-split-body {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    flex: 1 1 auto;
+    min-height: 360px;
+    overflow: hidden;
+}
+
+/* Ліва колонка: 2-й рівень */
+.catalog-lvl2-sidebar {
+    background-color: #fafafa;
+    overflow-y: auto;
+    max-height: calc(100vh - 255px);
+}
+
+.catalog-lvl2-item {
+    color: var(--brand-dark);
+    font-size: 0.92rem;
+    border: 1px solid transparent;
+    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.catalog-lvl2-item:hover,
+.catalog-lvl2-item.is-active {
+    background-color: #ffffff;
+    color: var(--brand-orange-hover) !important;
+    border-color: #fed7aa;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+}
+
+.catalog-lvl2-thumb {
+    width: 30px;
+    height: 30px;
+    object-fit: cover;
+    border: 1px solid var(--brand-border);
+    background-color: #ffffff;
+}
+
+.catalog-lvl2-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: #cbd5e1;
+    margin: 0 11px;
+}
+
+.catalog-lvl2-item.is-active .catalog-lvl2-dot {
+    background-color: var(--brand-orange);
+}
+
+/* Права частина: 3-й рівень з фото-картками */
+.catalog-lvl3-stage {
+    background-color: #ffffff;
+    overflow-y: auto;
+    max-height: calc(100vh - 255px);
+}
+
+.catalog-lvl3-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.catalog-visual-card {
+    background-color: #ffffff;
+    border-color: var(--brand-border) !important;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.catalog-visual-card:hover {
+    transform: translateY(-3px);
+    border-color: #fdba74 !important;
+    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.07);
+}
+
+.catalog-visual-card-media {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background-color: #f8fafc;
+    border: 1px solid #f1f5f9;
+}
+
+.catalog-visual-card-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.28s ease;
+}
+
+.catalog-visual-card:hover .catalog-visual-card-img {
+    transform: scale(1.05);
+}
+
+.catalog-visual-card-placeholder {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
+    color: var(--brand-orange);
+    font-weight: 800;
+    font-size: 1.5rem;
+}
+
+.catalog-visual-card-title {
+    color: var(--brand-dark);
+    font-size: 0.9rem;
+    line-height: 1.3;
+    margin-bottom: 2px;
+    transition: color 0.18s ease;
+}
+
+.catalog-visual-card:hover .catalog-visual-card-title {
+    color: var(--brand-orange);
+}
+
+.catalog-empty-lvl3 {
+    background: linear-gradient(135deg, #ffffff 0%, #fff7ed 100%);
+    border-color: #fed7aa !important;
+}
+
+@media (max-width: 1280px) {
+    .catalog-split-body {
+        grid-template-columns: 230px minmax(0, 1fr);
+    }
+    .catalog-lvl3-cards-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.catalog-split-body {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    flex: 1 1 auto;
+    min-height: 360px;
+    overflow: hidden;
+}
+
+.catalog-split-body.is-single-col {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.catalog-split-body.is-single-col .catalog-lvl2-sidebar > ul {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px !important;
+}
+
+/* Ліва колонка: 2-й рівень з перенесенням довгих назв */
+.catalog-lvl2-sidebar {
+    background-color: #fafafa;
+    overflow-y: auto;
+    max-height: calc(100vh - 255px);
+}
+
+.catalog-lvl2-label-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.catalog-lvl2-title {
+    display: block;
+    white-space: normal !important;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+}
+
+.catalog-lvl2-item {
+    color: var(--brand-dark);
+    font-size: 0.92rem;
+    border: 1px solid transparent;
+    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.catalog-lvl2-item.has-lvl3:hover,
+.catalog-lvl2-item.has-lvl3.is-active {
+    background-color: #ffffff;
+    color: var(--brand-orange-hover) !important;
+    border-color: #fed7aa;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+}
+
+.catalog-lvl2-item.no-lvl3:hover {
+    background-color: #ffffff;
+    color: var(--brand-orange-hover) !important;
+    border-color: var(--brand-border);
+}
+
+.catalog-visual-card-title {
+    color: var(--brand-dark);
+    font-size: 0.9rem;
+    line-height: 1.3;
+    margin-bottom: 2px;
+    white-space: normal;
+    word-break: break-word;
+    transition: color 0.18s ease;
+}
+/* Сітка підкатегорій, коли 3-го рівня немає */
+.catalog-no-lvl3-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    overflow-y: auto;
+    max-height: calc(100vh - 255px);
+}
+
+.catalog-leaf-card {
+    background-color: #ffffff;
+    border-color: var(--brand-border) !important;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.catalog-leaf-card:hover {
+    transform: translateY(-3px);
+    border-color: #fdba74 !important;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+}
+
+.catalog-leaf-card-media {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background-color: #f8fafc;
+    border: 1px solid #f1f5f9;
+}
+
+.catalog-leaf-card-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.28s ease;
+}
+
+.catalog-leaf-card:hover .catalog-leaf-card-img {
+    transform: scale(1.05);
+}
+
+.catalog-leaf-card-placeholder {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
+    color: var(--brand-orange);
+    font-weight: 800;
+    font-size: 2rem;
+}
+
+.catalog-leaf-card-title {
+    color: var(--brand-dark);
+    font-size: 1.04rem;
+    line-height: 1.32;
+    white-space: normal;
+    word-break: break-word;
+    transition: color 0.18s ease;
+}
+
+.catalog-leaf-card:hover .catalog-leaf-card-title {
+    color: var(--brand-orange-hover);
+}
+
+.catalog-leaf-card-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.86rem;
+    color: #6b7280;
+}
+
+.catalog-leaf-card-arrow {
+    color: var(--brand-orange);
+    font-weight: 700;
+    font-size: 1.05rem;
+    transition: transform 0.18s ease;
+}
+
+.catalog-leaf-card:hover .catalog-leaf-card-arrow {
+    transform: translateX(3px);
+}
+
+@media (max-width: 1280px) {
+    .catalog-no-lvl3-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 991.98px) {
+    .catalog-no-lvl3-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
