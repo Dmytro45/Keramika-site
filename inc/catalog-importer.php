@@ -100,12 +100,48 @@ function keramika_load_extra_xml_meta($dir) {
             continue;
         }
         $extra[$code] = [
-            'Action' => trim((string) $item->Action),
-            'Sale'   => trim((string) $item->Sale),
+            'Group'    => trim((string) $item->Group),
+            'Category' => trim((string) $item->Category),
+            'Action'   => trim((string) $item->Action),
+            'Sale'     => trim((string) $item->Sale),
         ];
     }
 
     return $extra;
+}
+
+function keramika_ensure_categories_from_r2_gall($dir) {
+    $path = $dir . 'catalog_default_r2_gall.xml';
+    if (!file_exists($path)) {
+        return;
+    }
+
+    $xml = @simplexml_load_file($path);
+    if (!$xml || !isset($xml->product)) {
+        return;
+    }
+
+    $seen_pairs = [];
+    foreach ($xml->product as $item) {
+        $group_raw = trim((string) $item->Group);
+        $cat_raw   = trim((string) $item->Category);
+        if ($group_raw === '' && $cat_raw === '') {
+            continue;
+        }
+
+        $key = mb_strtolower($group_raw . '||' . $cat_raw, 'UTF-8');
+        if (isset($seen_pairs[$key])) {
+            continue;
+        }
+        $seen_pairs[$key] = true;
+
+        keramika_resolve_product_categories([
+            'Group'    => $group_raw,
+            'Category' => $cat_raw,
+            'Name'     => trim((string) $item->Name),
+            'Material' => trim((string) $item->Material),
+        ]);
+    }
 }
 
 function keramika_load_base_products($dir) {
@@ -205,7 +241,7 @@ function keramika_load_base_products($dir) {
                     continue;
                 }
                 $code = $row['Code'];
-                if (!isset($products_by_code[$code])) {
+                if (!isset($products_by_code[$code])) { 
                     $products_by_code[$code] = $row;
                 } else {
                     foreach ($row as $key => $val) {
@@ -213,12 +249,12 @@ function keramika_load_base_products($dir) {
                             $products_by_code[$code][$key] = $val;
                         }
                     }
-                    // Якщо в catalog_default_r2_gall.xml задано Category/Group — оновлюємо їх
-                    if ($row['Category'] !== '') {
-                        $products_by_code[$code]['Category'] = $row['Category'];
-                    }
+                    // Основа категорій — catalog_default_r2_gall.xml
                     if ($row['Group'] !== '') {
                         $products_by_code[$code]['Group'] = $row['Group'];
+                    }
+                    if ($row['Category'] !== '') {
+                        $products_by_code[$code]['Category'] = $row['Category'];
                     }
                 }
             }
@@ -679,6 +715,7 @@ function keramika_sync_product_images($product_id, $images_csv) {
 
 add_action('wp_ajax_keramika_import_batch', 'keramika_ajax_import_batch');
 function keramika_ajax_import_batch() {
+    
     check_ajax_referer('keramika_import_nonce', 'nonce');
 
     if (!current_user_can('manage_woocommerce')) {
@@ -690,6 +727,12 @@ function keramika_ajax_import_batch() {
     $batch_size = ($mode === 'images') ? 10 : 50;
 
     $dir      = keramika_get_import_dir();
+
+    if ($mode === 'products' && $offset === 0) {
+        keramika_ensure_categories_from_r2_gall($dir);
+    }
+
+    $products = keramika_load_base_products($dir);
     $products = keramika_load_base_products($dir);
 
     if (is_wp_error($products)) {

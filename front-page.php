@@ -13,7 +13,7 @@
                 </a>
             </div>
 
-            <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-4 g-4">
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 g-4">
                 <?php
                 $categories = get_terms([
                     'taxonomy'   => 'product_cat',
@@ -30,18 +30,18 @@
                         $image_url    = $thumbnail_id ? wp_get_attachment_url($thumbnail_id) : wc_placeholder_img_src('medium');
                         ?>
                         <div class="col">
-                            <a href="<?php echo esc_url(get_term_link($category)); ?>" class="card category-card h-100 text-decoration-none text-dark rounded-4 shadow-sm overflow-hidden">
-                                <div class="overflow-hidden">
-                                    <img src="<?php echo esc_url($image_url); ?>" class="card-img-top" alt="<?php echo esc_attr($category->name); ?>" style="height: 190px; object-fit: cover;">
+                        <a href="<?php echo esc_url(get_term_link($category)); ?>" class="card category-card h-100 text-decoration-none text-dark rounded-4 shadow-sm overflow-hidden">
+                            <div class="overflow-hidden">
+                                <img src="<?php echo esc_url($image_url); ?>" class="card-img-top" alt="<?php echo esc_attr($category->name); ?>" style="height: 245px; object-fit: cover;">
+                            </div>
+                            <div class="card-body p-3 p-md-4 d-flex justify-content-between align-items-center">
+                                <div>
+                                    <h2 class="h5 card-title fw-bold mb-1"><?php echo esc_html($category->name); ?></h2>
+                                    <span class="small text-muted">Позицій: <?php echo (int) $category->count; ?></span>
                                 </div>
-                                <div class="card-body d-flex justify-content-between align-items-center">
-                                    <div>
-                                        <h2 class="h6 card-title fw-bold mb-1"><?php echo esc_html($category->name); ?></h2>
-                                        <span class="small text-muted">Позицій: <?php echo (int) $category->count; ?></span>
-                                    </div>
-                                    <span class="btn btn-sm badge-brand-soft rounded-circle px-2 py-1">→</span>
-                                </div>
-                            </a>
+                                <span class="btn btn-sm badge-brand-soft rounded-circle px-2 py-1">→</span>
+                            </div>
+                        </a>
                         </div>
                         <?php
                     endforeach;
